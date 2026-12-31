@@ -12,7 +12,7 @@ import {
 } from '../config/settings';
 import type { Glossary } from '../protection/protect';
 import { COMMANDS } from './commandIds';
-import type { TranslationHoverProvider } from './hoverProvider';
+import { isCopySource, type HoverWriter } from './hoverContent';
 import type { InlineDisplay } from './inlineDisplay';
 import { runSetup } from './setup';
 
@@ -21,10 +21,10 @@ export function registerCommands(
   apiKeys: ApiKeys,
   session: Session,
   cache: TranslationCache,
-  hovers: TranslationHoverProvider,
+  writer: HoverWriter,
   display: InlineDisplay,
 ): vscode.Disposable[] {
-  const handlers: Record<keyof typeof COMMANDS, () => Promise<void>> = {
+  const handlers: Record<keyof typeof COMMANDS, (argument?: unknown) => Promise<void>> = {
     setup: () => runSetup(apiKeys, session),
     toggle: toggleEnabled,
     selectDisplayMode,
@@ -48,8 +48,10 @@ export function registerCommands(
         vscode.l10n.t('The API key of {0} was deleted.', definition.label),
       );
     },
-    copy: async () => {
-      await vscode.env.clipboard.writeText(hovers.lastTranslation);
+    copy: async (source) => {
+      // Links in hovers pass this on. Without it, for example from a key, copy the translation.
+      const text = writer.textFor(isCopySource(source) ? source : 'translation');
+      await vscode.env.clipboard.writeText(text);
     },
     showMenu,
   };

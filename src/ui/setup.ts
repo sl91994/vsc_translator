@@ -153,7 +153,7 @@ async function confirmSending(
     {
       modal: true,
       detail: vscode.l10n.t(
-        'Comments and descriptions of code that you point at, and text that you select, are sent to this service. If translations are shown directly in the editor, all comments on the screen are sent. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.',
+        'Comments, descriptions of code and error messages that you point at, and text that you select, are sent to this service. Names and code in error messages are replaced before sending, as far as they can be recognized. If translations are shown directly in the editor, all comments on the screen are sent. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.',
       ),
     },
     proceed,

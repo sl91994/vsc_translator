@@ -232,6 +232,91 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
     assert.match(content, /`@param key` 訳文 Fits the lock\\\./);
   },
 
+  'translates errors without sending code': async () => {
+    const document = await open('plaintext', 'let total = secretPlan;\nlet other = hiddenPlan;');
+    const collection = vscode.languages.createDiagnosticCollection('test');
+    /** Creates an error about a name. */
+    const createError = (name: string): vscode.Diagnostic => {
+      const start = document.positionAt(document.getText().indexOf(name));
+      const range = new vscode.Range(start, start.translate(0, name.length));
+      const error = new vscode.Diagnostic(range, `Cannot find '${name}'.\n  Check the spelling.`);
+      error.source = 'tool';
+      error.code = { value: 'E42', target: vscode.Uri.parse('https://example.com/E42') };
+      error.relatedInformation = [
+        new vscode.DiagnosticRelatedInformation(
+          new vscode.Location(document.uri, new vscode.Position(0, 4)),
+          'Needed here.',
+        ),
+      ];
+      return error;
+    };
+    const errors = ['secretPlan', 'hiddenPlan'].map(createError);
+    // Language servers sometimes report the same problem for a wider range as well.
+    const wider = createError('secretPlan');
+    wider.range = document.lineAt(0).range;
+    wider.relatedInformation = [];
+    collection.set(document.uri, [wider, ...errors]);
+    const config = vscode.workspace.getConfiguration('vscTranslator');
+    try {
+      const before = requests.length;
+      const [content = '', ...others] = await hoverAt(document, 'secretPlan');
+      assert.deepEqual(others, []);
+      assert.ok(
+        content.startsWith(
+          `${TRANSLATED} Cannot find \`secretPlan\`\\.  \n\u00a0\u00a0${TRANSLATED} Check the spelling\\. [tool\\(E42\\)](<https://example.com/E42>)\n\n- `,
+        ),
+        content,
+      );
+      assert.match(content, /\\\(1, 5\\\).*: 訳文 Needed here\\\./);
+      assert.deepEqual(
+        requests
+          .slice(before)
+          .flatMap(({ texts }) => texts)
+          .sort(),
+        [
+          'Cannot find <span class="notranslate">CODE1</span>.',
+          'Check the spelling.',
+          'Needed here.',
+        ],
+      );
+      await vscode.commands.executeCommand('vscTranslator.copyTranslation', 'originalProblem');
+      assert.equal(
+        await vscode.env.clipboard.readText(),
+        "Cannot find 'secretPlan'.\n  Check the spelling. tool(E42)",
+      );
+
+      // The same problem with another name needs no request.
+      assert.match((await hoverAt(document, 'hiddenPlan')).join(), /`hiddenPlan`.*\(cached\)/s);
+      assert.equal(requests.length, before + 1);
+      assert.deepEqual(await hoverAt(document, 'other'), []);
+
+      await config.update('diagnostics', false, vscode.ConfigurationTarget.Global);
+      assert.deepEqual(await hoverAt(document, 'secretPlan'), []);
+    } finally {
+      await config.update('diagnostics', undefined, vscode.ConfigurationTarget.Global);
+      collection.dispose();
+    }
+  },
+
+  'translates the errors of a real language server': async () => {
+    const document = await open(
+      'typescript',
+      '/** Holds the size. */\nconst size: number = "big";\nsize.missing();',
+    );
+    const deadline = Date.now() + LANGUAGE_SERVER_TIMEOUT_MS;
+    while (vscode.languages.getDiagnostics(document.uri).length < 2 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    // Both the error and the description are translated, each in its own hover.
+    const contents = await hoverAt(document, 'size: number');
+    assert.equal(contents.length, 2, contents.join('\n=====\n'));
+    assert.match(
+      contents.join(),
+      /訳文 Type `string` is not assignable to type `number`\\\. ts\\\(2322\\\)/,
+    );
+    assert.match(contents.join(), /訳文 Holds the size\\\./);
+  },
+
   'draws translations over the comments on the screen': async ({ display }) => {
     const content = [
       'let first = 0;',

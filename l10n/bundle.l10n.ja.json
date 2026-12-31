@@ -11,6 +11,7 @@
   "The text is too long. The rest was cut.": "文章が長すぎるため，続きを省略しました．",
   "cached": "キャッシュ",
   "Copy": "コピー",
+  "Copy original": "原文をコピー",
   "Add term": "用語を登録",
   "Set up": "設定する",
   "Later": "あとで",
@@ -73,5 +74,5 @@
   "Originals": "原文",
   "In place": "重ねて表示",
   "Next to it": "横に表示",
-  "Comments and descriptions of code that you point at, and text that you select, are sent to this service. If translations are shown directly in the editor, all comments on the screen are sent. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.": "マウスを乗せたコメントやコードの説明と，選択した文章がこのサービスに送信されます．訳をエディタに直接表示する場合は，画面内のコメントが全て送信されます．それ以外のコードは送信されません．文章内のパスワードやキーは伏せてから送信しますが，全ての形式を検出できるわけではありません．お使いのプロジェクトで許可されていることを確認してください．"
+  "Comments, descriptions of code and error messages that you point at, and text that you select, are sent to this service. Names and code in error messages are replaced before sending, as far as they can be recognized. If translations are shown directly in the editor, all comments on the screen are sent. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.": "マウスを乗せたコメント・コードの説明・エラー文と，選択した文章がこのサービスに送信されます．エラー文の中の名前やコードは，見分けられる範囲で記号に置き換えてから送信します．訳をエディタに直接表示する場合は，画面内のコメントが全て送信されます．それ以外のコードは送信されません．文章内のパスワードやキーは伏せてから送信しますが，全ての形式を検出できるわけではありません．お使いのプロジェクトで許可されていることを確認してください．"
 }

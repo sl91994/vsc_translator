@@ -1,25 +1,19 @@
 import * as vscode from 'vscode';
 import type { TranslationCache } from '../cache/translationCache';
-import { describeError, type Session } from '../config/session';
+import type { Session } from '../config/session';
 import { isExcluded, readDocumentSettings } from '../config/settings';
 import { readSelection } from '../extraction/selection';
 import { describeOriginal } from '../protection/protect';
 import { needsTranslation } from '../segmentation/language';
-import { splitIntoSegments, type Segment } from '../segmentation/segment';
-import { TranslationError } from '../translation/errors';
-import { Translator, type Translation } from '../translation/translator';
+import { splitIntoSegments } from '../segmentation/segment';
+import { Translator } from '../translation/translator';
 import type { CommentFinder } from './commentFinder';
 import { COMMANDS } from './commandIds';
 import type { InlineDisplay } from './inlineDisplay';
 import { joinBlocks, limitLength, parseDocumentation, toBlocks, type Block } from './documentation';
-import {
-  escapeMarkdown,
-  inlineCode,
-  renderSegment,
-  toPlainText,
-  type RenderedSegment,
-} from './markdown';
-import { describeFailure } from './messages';
+import type { DiagnosticHoverProvider } from './diagnosticHover';
+import { createHover, toSignal, type HoverWriter } from './hoverContent';
+import { renderSegment } from './markdown';
 import { OtherHoverReader } from './otherHovers';
 
 /** Text under the mouse pointer. */
@@ -28,25 +22,8 @@ interface HoverTarget {
   readonly blocks: readonly Block[];
 }
 
-/** Paragraph with the outcome of its translation. */
-interface Outcome {
-  readonly segment: Segment;
-  readonly translation?: Translation | undefined;
-  readonly error?: unknown;
-}
-
-/** Block with the outcomes of its paragraphs. */
-interface BlockOutcome {
-  readonly block: Block;
-  readonly outcomes: readonly Outcome[];
-}
-
 /** Shows translations of comments, of selected text and of the hovers of other extensions. */
 export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Disposable {
-  /** Plain text of the translation shown last, for the copy command. */
-  lastTranslation = '';
-
-  private readonly otherHovers = new OtherHoverReader();
   private registration: vscode.Disposable | undefined;
 
   constructor(
@@ -55,7 +32,9 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
     private readonly cache: TranslationCache,
     private readonly finder: CommentFinder,
     private readonly display: Pick<InlineDisplay, 'hidesOriginal'>,
-    private readonly log: vscode.LogOutputChannel,
+    private readonly otherHovers: OtherHoverReader,
+    private readonly diagnostics: DiagnosticHoverProvider,
+    private readonly writer: HoverWriter,
   ) {}
 
   /**
@@ -64,7 +43,11 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
    */
   register(): void {
     this.registration?.dispose();
-    this.registration = vscode.languages.registerHoverProvider(this.selector, this);
+    this.registration = vscode.Disposable.from(
+      vscode.languages.registerHoverProvider(this.selector, this),
+      // Comes last, so that it appears directly below the messages, which are always at the top.
+      vscode.languages.registerHoverProvider(this.selector, this.diagnostics),
+    );
   }
 
   dispose(): void {
@@ -104,30 +87,11 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
       settings.targetLanguage,
       settings.glossary,
     );
-    const controller = new AbortController();
-    const subscription = token.onCancellationRequested(() => {
-      controller.abort();
-    });
-    /** Translates a paragraph. Failures are kept, so that the other paragraphs still show up. */
-    const translate = async (segment: Segment): Promise<Outcome> => {
-      try {
-        return {
-          segment,
-          translation: await translator.translate(segment.text, controller.signal),
-        };
-      } catch (error) {
-        return { segment, error };
-      }
-    };
+    const cancellation = toSignal(token);
     try {
-      const results = await Promise.all(
-        blocks.map(async (block) => ({
-          block,
-          outcomes: await Promise.all(block.segments.map(translate)),
-        })),
-      );
-      if (controller.signal.aborted) return undefined;
-      const content = this.render(results, isCut);
+      const results = await this.writer.translate(blocks, translator, cancellation.signal);
+      if (cancellation.signal.aborted) return undefined;
+      const content = this.writer.render(results, { copySource: 'translation', isCut });
       if (content === undefined) return undefined;
       // The translation is visible already, so the original is what the user looks for.
       const original = this.display.hidesOriginal(document, position)
@@ -135,7 +99,7 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
         : '';
       return createHover(original + content, target.range);
     } finally {
-      subscription.dispose();
+      cancellation.dispose();
     }
   }
 
@@ -168,64 +132,6 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
     this.register();
     return { range: documents[0].range, blocks: documents.flatMap(({ blocks }) => blocks) };
   }
-
-  /** Builds the content of the hover, or returns undefined if there is nothing to show. */
-  private render(results: readonly BlockOutcome[], isCut: boolean): string | undefined {
-    const outcomes = results.flatMap((result) => result.outcomes);
-    const translations = outcomes.flatMap(({ translation }) => translation ?? []);
-    const failure = outcomes.find(({ error }) => error !== undefined);
-    if (translations.length === 0 && !failure) return undefined;
-
-    const sections: string[] = [];
-    if (translations.length > 0) {
-      const toRendered = ({ segment, translation }: Outcome): RenderedSegment => ({
-        segment,
-        parts: translation?.parts ?? describeOriginal(segment.text),
-      });
-      this.lastTranslation = toPlainText(outcomes.map(toRendered));
-      sections.push(
-        joinBlocks(
-          results.map(({ block, outcomes: own }) => [
-            block,
-            block.layout(own.map((outcome) => renderSegment(toRendered(outcome), block.links))),
-          ]),
-        ),
-      );
-      const missing = translations.flatMap((translation) => translation.missing);
-      if (missing.length > 0) {
-        const terms = missing.map(inlineCode).join(', ');
-        sections.push(`${escapeMarkdown(vscode.l10n.t('Terms in the original'))}: ${terms}`);
-      }
-      if (isCut) {
-        sections.push(escapeMarkdown(vscode.l10n.t('The text is too long. The rest was cut.')));
-      }
-    }
-    if (failure) {
-      const { error } = failure;
-      this.log.warn(
-        `Translation failed: ${error instanceof TranslationError ? `${error.kind}, ${error.message}` : describeError(error)}`,
-      );
-      sections.push(`⚠ ${escapeMarkdown(describeFailure(error))}`);
-    }
-    sections.push(`---\n\n${this.renderFooter(translations, failure?.error)}`);
-    return sections.join('\n\n');
-  }
-
-  /** Builds the line with the name of the service and the links. */
-  private renderFooter(translations: readonly Translation[], error: unknown): string {
-    const items = [escapeMarkdown(this.session.definition?.label ?? '')];
-    if (translations.length > 0) {
-      if (translations.every(({ fromCache }) => fromCache)) {
-        items[0] += ` (${escapeMarkdown(vscode.l10n.t('cached'))})`;
-      }
-      items.push(`[${vscode.l10n.t('Copy')}](command:${COMMANDS.copy})`);
-      items.push(`[${vscode.l10n.t('Add term')}](command:${COMMANDS.addTerm})`);
-    }
-    if (error instanceof TranslationError && error.kind === 'auth') {
-      items.push(`[${vscode.l10n.t('Set up translation')}](command:${COMMANDS.setup})`);
-    }
-    return items.join(' | ');
-  }
 }
 
 /** Returns the selected text if the position is inside the selection. */
@@ -255,11 +161,4 @@ function renderOriginal(blocks: readonly Block[]): string {
       ),
     ]),
   );
-}
-
-/** Creates a hover whose links may run the commands of this extension, and no others. */
-function createHover(value: string, range: vscode.Range | undefined): vscode.Hover {
-  const markdown = new vscode.MarkdownString(value);
-  markdown.isTrusted = { enabledCommands: Object.values(COMMANDS) };
-  return new vscode.Hover(markdown, range);
 }
