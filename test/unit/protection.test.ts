@@ -25,6 +25,10 @@ describe('protect', () => {
     ['TODO(alice): fix #123 in v1.2.3', ['TODO(alice)', '#123', 'v1.2.3']],
     ['Edit package.json of process.env', ['package.json', 'process.env']],
     ['Returns _private and __init__', ['_private', '__init__']],
+    [
+      'Returns reverse(reverse(key, len) + 1, len) or a::b(1)',
+      ['reverse(reverse(key, len) + 1, len)', 'a::b(1)'],
+    ],
   ])('keeps the terms of "%s"', (text, expected) => {
     expect(termsOf(text)).toEqual(expected);
   });
@@ -33,6 +37,7 @@ describe('protect', () => {
     'The index of the count, e.g. the first one.',
     'Read and/or write the file(s), i.e. both.',
     'A well-known 50% rule - use it.',
+    'Free the buffer(if there is one) and the class(es).',
     'This is 3 < 4 and 5 > 2.',
     'Hello World. It works with URLs!',
     'When you _do_ want 1.5 or 2.0 of them',
@@ -108,6 +113,16 @@ describe('markup', () => {
       ],
       missing: ['foo()'],
     });
+  });
+
+  it('removes the gaps that services add after wide punctuation', () => {
+    const parts = protect('Needs min_symbol, min_length');
+    const answer =
+      '<b>（</b><span class="notranslate">min_symbol</span>、 <span class="notranslate">min_length</span>）。 必要です, ok';
+    const { parts: restored } = restore(parts, decode(answer, 'html'));
+    expect(restored.map((part) => part.value).join('')).toBe(
+      '（min_symbol、min_length）。必要です, ok',
+    );
   });
 
   it('decodes entities once', () => {

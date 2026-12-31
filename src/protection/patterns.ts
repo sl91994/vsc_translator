@@ -50,6 +50,9 @@ const CODE: readonly RegExp[] = [
   /\{@\w+[^}]*\}/g,
   /:[a-z]+:`[^`]+`/g,
   /<\/?[A-Za-z][^<>]*>/g,
+  // Calls with arguments such as foo(bar(a), b + 1), but neither "file(s)" nor remarks in
+  // parentheses, which have two words in a row.
+  /(?<![\w$])(?!TODO|FIXME|XXX|HACK)[\w$]+(?:(?:\.|::|->|#)[\w$]+)*\((?!e?s\))(?![^()]*\p{L}{2} +\p{L}{2})(?:[^()]|\((?:[^()]|\([^()]*\))*\))+\)/gu,
   // Calls such as foo() and Foo::bar().
   /(?<![\w$])[\w$]+(?:(?:\.|::|->|#)[\w$]+)*\(\)/g,
   /(?<![\w$])[\w$]+(?:(?:::|->)[\w$]+)+/g,
