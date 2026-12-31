@@ -1,7 +1,8 @@
 import type { CommentBlock } from '../extraction/types';
 import type { RichPart } from '../protection/protect';
 import type { Segment } from '../segmentation/segment';
-import { displayWidth, fitText } from './layout';
+import { displayWidth } from '../segmentation/width';
+import { fitText } from './layout';
 
 /** Text to draw on one line of a document. */
 export interface Placement {

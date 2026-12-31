@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CommentBlock } from '../../src/extraction/types';
 import { splitIntoSegments } from '../../src/segmentation/segment';
-import { displayWidth, fitText } from '../../src/ui/layout';
+import { displayWidth } from '../../src/segmentation/width';
+import { fitText } from '../../src/ui/layout';
 import { placeBeside, placeOver, type Placement } from '../../src/ui/placement';
 
 /** Creates the parts of a translation without code. */

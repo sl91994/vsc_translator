@@ -1,11 +1,5 @@
 import type { RichPart } from '../protection/protect';
-
-/** Characters that take up two columns in the fonts of editors. */
-const WIDE =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6\p{Emoji_Presentation}]/u;
-
-/** Characters that are drawn on top of the previous one. */
-const COMBINING = /\p{M}|[\u200b-\u200d]/u;
+import { displayWidth } from '../segmentation/width';
 
 /** Punctuation that belongs to the word after it. All other punctuation joins the one before. */
 const OPENING = /^[([{<「『（【［〈《“‘]+$/u;
@@ -28,13 +22,6 @@ export interface LineSpace {
   readonly column: number;
   /** Width of the original text, in columns. */
   readonly width: number;
-}
-
-/** Returns how many columns a text takes up. */
-export function displayWidth(text: string): number {
-  let width = 0;
-  for (const char of text) width += COMBINING.test(char) ? 0 : WIDE.test(char) ? 2 : 1;
-  return width;
 }
 
 /**

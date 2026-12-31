@@ -2,6 +2,8 @@ import type { CommentLine } from '../extraction/types';
 import { isDirective } from './directives';
 import { isCommentedOutCode, isSentence } from './exclusions';
 import { simplifyInline } from './inline';
+import { isStatement, joinLines } from './lineBreaks';
+import { displayWidth } from './width';
 
 /** A paragraph of a comment. This is the unit of translation and caching. */
 export interface Segment {
@@ -37,8 +39,12 @@ interface Draft {
 /** Indentation after a blank line from which text is taken for a code example. */
 const CODE_INDENT = 4;
 
-/** List markers. A plain `-` or `*` needs a space to tell it from an option or emphasis. */
-const BULLET = /^([-*+•]|\d{1,3}[.)])\s+(?=\S)/;
+/**
+ * List markers. A plain `-` or `*` needs a space to tell it from an option or emphasis, whereas
+ * those used in Japanese stand directly in front of the text.
+ */
+const BULLET =
+  /^(?:([-*+•]|\d{1,3}[.)])\s+|(・(?!・)|[①-⑳]|\d{1,2}[．）]|[０-９]{1,2}[.．)）])\s*)(?=\S)/;
 
 /** JSDoc, Javadoc, Doxygen and Sphinx tags that are followed by a name. */
 const NAMED_TAG =
@@ -67,7 +73,7 @@ const XML_CLOSE =
 const HEADING_DECORATION = /^(?:[=\-*#~_+]{3,}|#{1,6})\s+|\s+[=\-*#~_+|]{3,}$|\s+[*|]$/g;
 
 /** Work marks that start a new thought even without a blank line. */
-const WORK_MARK = /^(?:TODO|FIXME|XXX|HACK|NOTE|BUG)\b/;
+const WORK_MARK = /^(?:(?:TODO|FIXME|XXX|HACK|NOTE|BUG)\b|※)/;
 
 /** Lines that hold commands, tables, link targets, directives or names rather than prose. */
 const VERBATIM_LINE =
@@ -111,6 +117,9 @@ export function splitIntoSegments(lines: readonly CommentLine[], section?: strin
   let afterBlank = true;
   /** Whether the last paragraph was a list item or tag, whose later paragraphs are indented. */
   let insideItem = false;
+  /** Whether the current paragraph ends with the last line, even if no blank line follows. */
+  let isComplete = false;
+  const longest = Math.max(0, ...lines.map((line) => displayWidth(line.text.trim())));
 
   const flush = (): void => {
     const text = simplifyInline(current?.text ?? '');
@@ -156,11 +165,11 @@ export function splitIntoSegments(lines: readonly CommentLine[], section?: strin
     }
 
     const isHeading = /^#{1,6}\s/.test(text);
-    const isSeparate = lines[index]?.separate === true;
+    const isSeparate = lines[index]?.separate === true || isComplete;
     text = text.replace(HEADING_DECORATION, '');
 
     // A line that only looks like code may be a part of a sentence.
-    const canStartCode = !current?.text || /[.:!?]$/.test(current.text);
+    const canStartCode = !current?.text || isComplete || /[.:!?]$/.test(current.text);
     const isCode = current?.isCode ? !isSentence(text) : canStartCode && isCommentedOutCode(text);
     if (current && isCode !== (current.isCode ?? false)) flush();
 
@@ -185,6 +194,7 @@ export function splitIntoSegments(lines: readonly CommentLine[], section?: strin
       source.push({ line: index, start: position, end: position + added.length });
     }
     afterBlank = false;
+    isComplete = isStatement(text, longest);
     if (!isCode && (isHeading || current.text.endsWith(':'))) flush();
   }
   flush();
@@ -201,7 +211,8 @@ function parseStart(text: string, indent: number, section: string | undefined): 
   }
 
   const bullet = BULLET.exec(text) ?? CITATION.exec(text);
-  if (bullet?.[1]) return { bullet: bullet[1], text: text.slice(bullet[0].length) };
+  const marker = bullet?.[1] ?? bullet?.[2];
+  if (bullet && marker) return { bullet: marker, text: text.slice(bullet[0].length) };
 
   const tag =
     NAMED_TAG.exec(text) ?? TAG.exec(text) ?? (indent > 0 ? INDENTED_ENTRY.exec(text) : null);
@@ -218,10 +229,15 @@ function parseStart(text: string, indent: number, section: string | undefined): 
   return undefined;
 }
 
+/** Tells whether the lines of a block comment start with a column of `*`. */
+export function hasStarColumn(lines: readonly CommentLine[]): boolean {
+  const continued = lines.filter((line) => line.continuation && line.text.trim() !== '');
+  return continued.length > 0 && continued.every((line) => /^\s*\*/.test(line.text));
+}
+
 /** Removes the common indentation and the `*` column of block comments. */
 function removeLayout(lines: readonly CommentLine[]): string[] {
-  const continued = lines.filter((line) => line.continuation && line.text.trim() !== '');
-  const hasStars = continued.length > 0 && continued.every((line) => /^\s*\*/.test(line.text));
+  const hasStars = hasStarColumn(lines);
   const texts = lines.map((line) =>
     line.continuation && hasStars ? line.text.replace(/^\s*\*/, '') : line.text,
   );
@@ -237,15 +253,4 @@ function removeLayout(lines: readonly CommentLine[]): string[] {
   return texts.map((text, index) =>
     text.slice(lines[index]?.continuation ? indents.continued : indents.opening),
   );
-}
-
-/** Characters written without spaces between words. */
-const SPACELESS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}、。，．]/u;
-
-/** Joins two lines of a paragraph, minding hyphens and languages without spaces. */
-function joinLines(left: string, right: string): string {
-  if (left === '') return right;
-  const spaceless = SPACELESS.test(left.slice(-1)) && SPACELESS.test(right.slice(0, 1));
-  const hyphenated = /\p{L}-$/u.test(left) && /^\p{Ll}/u.test(right);
-  return spaceless || hyphenated ? left + right : `${left} ${right}`;
 }
