@@ -7,6 +7,7 @@ import { COMMANDS } from '../../src/ui/commandIds';
 interface Manifest {
   engines: { vscode: string };
   devDependencies: Record<string, string>;
+  capabilities: { untrustedWorkspaces: { restrictedConfigurations: string[] } };
   contributes: {
     commands: { command: string }[];
     configuration: { properties: Record<string, { scope: string; enum?: string[] }> };
@@ -36,9 +37,21 @@ describe('extension manifest', () => {
   });
 
   it('does not let a project choose where texts are sent', () => {
-    for (const name of ['provider', 'azure.region', 'monthlyCharLimit']) {
+    for (const name of [
+      'provider',
+      'azure.region',
+      'openai.baseUrl',
+      'openai.model',
+      'monthlyCharLimit',
+    ]) {
       expect(properties[`vscTranslator.${name}`]?.scope).toBe('application');
     }
+  });
+
+  it('does not let an untrusted project start to send everything on the screen', () => {
+    expect(manifest.capabilities.untrustedWorkspaces.restrictedConfigurations).toContain(
+      'vscTranslator.displayMode',
+    );
   });
 });
 

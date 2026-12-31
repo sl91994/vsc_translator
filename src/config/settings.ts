@@ -1,15 +1,26 @@
 import * as vscode from 'vscode';
 import type { Glossary } from '../protection/protect';
+import { DEFAULT_BASE_URL } from '../providers/openai';
 import { resolveTargetLanguage } from '../translation/languages';
 
 /** Prefix of all settings. */
 export const SECTION = 'vscTranslator';
+
+/** Where translations of comments appear besides the hover. */
+export type DisplayMode =
+  /** Nowhere. */
+  | 'hover'
+  /** At the end of the lines. */
+  | 'inline'
+  /** In place of the original. */
+  | 'overlay';
 
 /** Settings that decide how a document is translated. May differ between projects. */
 export interface DocumentSettings {
   readonly enabled: boolean;
   /** Whether descriptions from other extensions are translated as well. */
   readonly documentation: boolean;
+  readonly displayMode: DisplayMode;
   readonly targetLanguage: string;
   readonly glossary: Glossary;
 }
@@ -18,6 +29,9 @@ export interface DocumentSettings {
 export interface ServiceSettings {
   readonly providerId: string;
   readonly region: string;
+  /** Address and model of an OpenAI-compatible service. */
+  readonly baseUrl: string;
+  readonly model: string;
   /** Monthly limit in characters, or undefined for the allowance of the service. */
   readonly monthlyCharLimit: number | undefined;
 }
@@ -28,6 +42,7 @@ export function readDocumentSettings(document?: vscode.TextDocument): DocumentSe
   return {
     enabled: config.get('enabled', true),
     documentation: config.get('documentation', true),
+    displayMode: config.get<DisplayMode>('displayMode', 'hover'),
     targetLanguage: resolveTargetLanguage(
       config.get('targetLanguage', 'auto'),
       vscode.env.language,
@@ -42,6 +57,8 @@ export function readServiceSettings(): ServiceSettings {
   return {
     providerId: config.get('provider', 'azure'),
     region: config.get('azure.region', ''),
+    baseUrl: config.get('openai.baseUrl', '') || DEFAULT_BASE_URL,
+    model: config.get('openai.model', ''),
     monthlyCharLimit: config.get<number | null>('monthlyCharLimit', null) ?? undefined,
   };
 }
@@ -65,13 +82,26 @@ export async function updateSetting(name: string, value: unknown): Promise<void>
     .update(name, value, vscode.ConfigurationTarget.Global);
 }
 
-/** Turns translation on or off, at the level where the setting is currently defined. */
+/** Turns translation on or off. */
 export async function toggleEnabled(): Promise<void> {
-  const config = vscode.workspace.getConfiguration(SECTION);
-  const inProject = config.inspect('enabled')?.workspaceValue !== undefined;
-  await config.update(
+  await updateWhereDefined(
     'enabled',
-    !config.get('enabled', true),
+    !vscode.workspace.getConfiguration(SECTION).get('enabled', true),
+  );
+}
+
+/** Chooses where translations of comments appear. */
+export async function setDisplayMode(mode: DisplayMode): Promise<void> {
+  await updateWhereDefined('displayMode', mode);
+}
+
+/** Changes a setting in the project if it is defined there, and otherwise for all projects. */
+async function updateWhereDefined(name: string, value: unknown): Promise<void> {
+  const config = vscode.workspace.getConfiguration(SECTION);
+  const inProject = config.inspect(name)?.workspaceValue !== undefined;
+  await config.update(
+    name,
+    value,
     inProject ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global,
   );
 }

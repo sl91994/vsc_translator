@@ -27,7 +27,10 @@
   "capabilities": {
     "virtualWorkspaces": true,
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": true,
+      "restrictedConfigurations": [
+        "vscTranslator.displayMode"
+      ]
     }
   },
   "contributes": {
@@ -40,6 +43,21 @@
       {
         "command": "vscTranslator.toggle",
         "title": "%command.toggle%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.selectDisplayMode",
+        "title": "%command.selectDisplayMode%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.toggleDisplay",
+        "title": "%command.toggleDisplay%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.reconnect",
+        "title": "%command.reconnect%",
         "category": "VSC Translator"
       },
       {
@@ -85,6 +103,22 @@
           "scope": "resource",
           "description": "%config.enabled%"
         },
+        "vscTranslator.displayMode": {
+          "type": "string",
+          "enum": [
+            "hover",
+            "overlay",
+            "inline"
+          ],
+          "enumDescriptions": [
+            "%config.displayMode.hover%",
+            "%config.displayMode.overlay%",
+            "%config.displayMode.inline%"
+          ],
+          "default": "hover",
+          "scope": "window",
+          "markdownDescription": "%config.displayMode%"
+        },
         "vscTranslator.documentation": {
           "type": "boolean",
           "default": true,
@@ -101,11 +135,13 @@
           "type": "string",
           "enum": [
             "azure",
-            "deepl"
+            "deepl",
+            "openai"
           ],
           "enumItemLabels": [
             "Azure Translator",
-            "DeepL"
+            "DeepL",
+            "Ollama / OpenAI-compatible API"
           ],
           "default": "azure",
           "scope": "application",
@@ -116,6 +152,18 @@
           "default": "",
           "scope": "application",
           "markdownDescription": "%config.azure.region%"
+        },
+        "vscTranslator.openai.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434/v1",
+          "scope": "application",
+          "markdownDescription": "%config.openai.baseUrl%"
+        },
+        "vscTranslator.openai.model": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "%config.openai.model%"
         },
         "vscTranslator.glossary": {
           "type": "object",
@@ -153,7 +201,15 @@
           "markdownDescription": "%config.monthlyCharLimit%"
         }
       }
-    }
+    },
+    "keybindings": [
+      {
+        "command": "vscTranslator.toggleDisplay",
+        "key": "alt+j",
+        "mac": "ctrl+alt+j",
+        "when": "editorTextFocus"
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

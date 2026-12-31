@@ -16,11 +16,15 @@ export function describeFailure(error: unknown): string {
     case 'rateLimited':
       return l10n.t('The service is receiving too many requests. Please wait a moment.');
     case 'network':
-      return l10n.t('The service could not be reached. Please check your network connection.');
+      return l10n.t(
+        'The service could not be reached. Please check the network, and whether a local service is running.',
+      );
     case 'server':
       return l10n.t('The service has a temporary problem. Please try again later.');
     case 'invalidRequest':
       return l10n.t('The service rejected the text. The target language may not be supported.');
+    case 'notFound':
+      return l10n.t('The address or the model does not exist. Please set up translation again.');
     default:
       return l10n.t('Translation failed. See the output panel for details.');
   }

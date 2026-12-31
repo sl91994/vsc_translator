@@ -8,6 +8,7 @@ import { registerCommands } from './ui/commands';
 import { CommentFinder } from './ui/commentFinder';
 import { TranslationHoverProvider } from './ui/hoverProvider';
 import { promptOnFirstRun } from './ui/setup';
+import { InlineDisplay } from './ui/inlineDisplay';
 import { StatusBar } from './ui/statusBar';
 
 /** Name shown in the Output panel. */
@@ -28,6 +29,7 @@ const DOCUMENT_SCHEMES = [
 export interface TestApi {
   readonly apiKeys: ApiKeys;
   readonly session: Session;
+  readonly display: InlineDisplay;
   /** Replaces the network, so that tests never call a real service. */
   setFetch(fetch: Fetch): void;
 }
@@ -53,15 +55,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     log,
   );
   const finder = new CommentFinder(context.asAbsolutePath(join('dist', 'onig.wasm')), log);
-  const hovers = new TranslationHoverProvider(
-    DOCUMENT_SCHEMES.map((scheme) => ({ scheme })),
-    session,
-    cache,
-    finder,
-    log,
-  );
+  const selector = DOCUMENT_SCHEMES.map((scheme) => ({ scheme }));
+  const display = new InlineDisplay(selector, session, cache, finder);
+  const hovers = new TranslationHoverProvider(selector, session, cache, finder, display, log);
   hovers.register();
-  const statusBar = new StatusBar(session);
+  const statusBar = new StatusBar(session, display);
 
   context.subscriptions.push(
     log,
@@ -69,7 +67,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     finder,
     statusBar,
     hovers,
-    ...registerCommands(apiKeys, session, cache, hovers),
+    display,
+    ...registerCommands(apiKeys, session, cache, hovers, display),
   );
 
   await session.reload();
@@ -78,6 +77,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     return {
       apiKeys,
       session,
+      display,
       setFetch: (replacement) => {
         fetch = replacement;
       },
