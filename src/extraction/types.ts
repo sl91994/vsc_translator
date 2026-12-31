@@ -36,6 +36,8 @@ export interface CommentLine {
   readonly text: string;
   /** True when the comment was opened on an earlier line, as inside a block comment. */
   readonly continuation: boolean;
+  /** True when the line must not be joined with the one before, as after a forced line break. */
+  readonly separate?: boolean;
 }
 
 /** A comment that reads as one unit, possibly made of several consecutive line comments. */
