@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+out/
+coverage/
+*.vsix
+
+# Nix and direnv
+result
+result-*
+.direnv/
+
+# Secrets (never commit API keys)
+.env
+.env.*
+*.pem
+*.key
