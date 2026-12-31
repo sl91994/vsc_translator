@@ -1,4 +1,10 @@
-import { INITIAL, type IGrammar, type IToken, type StateStack } from 'vscode-textmate';
+import {
+  INITIAL,
+  type IGrammar,
+  type IToken,
+  type ITokenizeLineResult,
+  type StateStack,
+} from 'vscode-textmate';
 import { measureSpan } from './markers';
 import type { CommentSpan, LineAnalyzer, LineResult } from './types';
 
@@ -7,6 +13,13 @@ const MAX_LINE_LENGTH = 20_000;
 
 /** Upper bound for one line, so that a badly behaved grammar cannot freeze the host. */
 const LINE_TIME_LIMIT_MS = 200;
+
+/**
+ * How often lines of a document may be analyzed again after they ran out of time. Mostly happens
+ * to the first line, since a grammar compiles its patterns when it needs them. That work is
+ * kept, so the next attempt gets further. Without it, a slow computer would miss comments.
+ */
+const MAX_RETRIES = 10;
 
 /** Tells whether a token is part of a comment or a docstring. */
 function isComment(token: IToken): boolean {
@@ -35,12 +48,14 @@ interface State {
 export class TextMateAnalyzer implements LineAnalyzer<State> {
   readonly initialState: State = { stack: INITIAL, inComment: false };
 
+  private retriesLeft = MAX_RETRIES;
+
   constructor(private readonly grammar: IGrammar) {}
 
   analyze(line: string, state: State): LineResult<State> {
     if (line.length > MAX_LINE_LENGTH) return { spans: [], state, continues: false };
 
-    const { tokens, ruleStack } = this.grammar.tokenizeLine(line, state.stack, LINE_TIME_LIMIT_MS);
+    const { tokens, ruleStack } = this.tokenize(line, state.stack);
     const last = tokens.at(-1);
     const continues = last !== undefined && isComment(last) && this.startsInComment(ruleStack);
     return {
@@ -53,8 +68,18 @@ export class TextMateAnalyzer implements LineAnalyzer<State> {
   /** Tells whether a line starting in this state is inside a comment. */
   private startsInComment(stack: StateStack): boolean {
     // An empty line has no content of its own, so its scopes come from the state alone.
-    const first = this.grammar.tokenizeLine('', stack, LINE_TIME_LIMIT_MS).tokens[0];
+    const first = this.tokenize('', stack).tokens[0];
     return first !== undefined && isComment(first);
+  }
+
+  /** Splits a line into tokens, and tries again if the time was not enough. */
+  private tokenize(line: string, stack: StateStack): ITokenizeLineResult {
+    let result = this.grammar.tokenizeLine(line, stack, LINE_TIME_LIMIT_MS);
+    while (result.stoppedEarly && this.retriesLeft > 0) {
+      this.retriesLeft--;
+      result = this.grammar.tokenizeLine(line, stack, LINE_TIME_LIMIT_MS);
+    }
+    return result;
   }
 }
 

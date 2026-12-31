@@ -107,11 +107,13 @@ describe('OpenAI-compatible', () => {
     expect(init?.headers).toEqual({ 'Content-Type': 'application/json' });
     const body = JSON.parse(init?.body as string) as {
       model: string;
-      messages: { content: string }[];
+      messages: { role: string; content: string }[];
     };
     expect(body).toMatchObject({ model: 'small', temperature: 0, stream: false });
-    expect(body.messages[0]?.content).toContain('Simplified Chinese');
-    expect(body.messages[1]?.content).toMatch(/into Simplified Chinese:\n\nCall ⟦`foo`⟧$/);
+    expect(body.messages.map(({ role }) => role)).toEqual(['system', 'user']);
+    expect(body.messages[0]?.content).toMatch(/into Simplified Chinese:$/);
+    // Models made for translation would translate anything else in this message as well.
+    expect(body.messages[1]?.content).toBe('Call ⟦`foo`⟧');
   });
 
   it('only sends a key if there is one', async () => {
