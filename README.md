@@ -5,6 +5,13 @@ Visual Studio Code の拡張機能です．
 
 - **設計書:** [DESIGN.md](DESIGN.md)
 
+## 導入
+
+1. [Releases](https://github.com/sl91994/vsc_translator/releases/latest) から `.vsix` をダウンロードします．
+2. VS Code のコマンドパレットで「拡張機能: VSIX からのインストール...」を実行し，ダウンロードしたファイルを選びます．
+
+自動では更新されません．新しい版を使うときは，同じ手順でもう一度インストールしてください．
+
 ## 使い方
 
 1. コマンドパレットで「VSC Translator: 翻訳を設定」を実行し，画面に従って翻訳先の言語・サービス・APIキーを入力します．
@@ -102,3 +109,15 @@ VS Code でこのフォルダを開いて `F5` を押すと，拡張機能を読
 ```sh
 nix develop .#integration -c xvfb-run -a npm run test:integration
 ```
+
+### リリース
+
+`main` で版番号のタグを付けて push すると，GitHub Actions が検査とテストを行い，`.vsix` を添付したリリースを公開します．検査に失敗した場合は公開されません．
+
+```sh
+git tag v0.2
+git push origin v0.2
+```
+
+- タグは `v0.2` か `v0.2.1` の形にします．拡張機能の版番号はタグから決まります (`v0.2` は `0.2.0`)．
+- GitHub の画面でタグと一緒にリリースを作った場合は，そのリリースに `.vsix` が添付されます．
