@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import type { IGrammar } from 'vscode-textmate';
 import { CommentIndex } from '../../src/extraction/commentIndex';
 import {
   GENERIC_RULES,
@@ -151,5 +152,34 @@ describe('MarkerAnalyzer', () => {
     const index = new CommentIndex(sourceOf(['issue #12 is open', '  ; A real comment']), guess);
     expect(await index.blockAt(0, 8)).toBeUndefined();
     expect(await textsAt(index, 1, 8)).toEqual(['A real comment']);
+  });
+});
+
+describe('slow computers', () => {
+  /** Creates an analyzer whose grammar runs out of time for a number of calls. */
+  async function setUpSlow(failures: number) {
+    const grammar = await testRegistry.load('typescript');
+    if (!grammar) throw new Error('no grammar');
+    let calls = 0;
+    const slow = {
+      tokenizeLine: (...[line, stack]: Parameters<IGrammar['tokenizeLine']>) => {
+        const isLate = calls++ < failures;
+        const result = grammar.tokenizeLine(line, stack);
+        return isLate ? { ...result, tokens: [], stoppedEarly: true } : result;
+      },
+    } as unknown as IGrammar;
+    const index = new CommentIndex(sourceOf(['// Wait.']), new TextMateAnalyzer(slow));
+    return { index, calls: () => calls };
+  }
+
+  it('tries again if a grammar was not ready in time', async () => {
+    const { index } = await setUpSlow(3);
+    expect((await index.blockAt(0, 4))?.lines[0]?.text.trim()).toBe('Wait.');
+  });
+
+  it('gives up on a grammar that is always too slow', async () => {
+    const { index, calls } = await setUpSlow(Infinity);
+    expect(await index.blockAt(0, 4)).toBeUndefined();
+    expect(calls()).toBeLessThan(15);
   });
 });
