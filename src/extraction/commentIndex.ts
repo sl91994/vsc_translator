@@ -1,7 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 import type {
+  BlockLine,
   CommentBlock,
-  CommentLine,
   CommentSpan,
   LineAnalyzer,
   LineResult,
@@ -60,7 +60,7 @@ export class CommentIndex<State = unknown> {
       }
     }
 
-    const lines: CommentLine[] = [];
+    const lines: BlockLine[] = [];
     for (let current = startLine; current <= endLine; current++) {
       const span =
         current === line
@@ -72,9 +72,29 @@ export class CommentIndex<State = unknown> {
       lines.push({
         text: this.source.lineAt(current).slice(span.contentStart, span.contentEnd),
         continuation: span.marker === '',
+        line: current,
+        column: span.contentStart,
       });
     }
     return { startLine, startColumn: first.start, endLine, endColumn: last.end, lines };
+  }
+
+  /** Returns all comments that touch a range of lines, from top to bottom. */
+  async blocksIn(firstLine: number, lastLine: number): Promise<CommentBlock[]> {
+    await this.analyzeUpTo(lastLine);
+    const blocks: CommentBlock[] = [];
+    for (let line = firstLine; line <= lastLine; line++) {
+      for (const { start } of this.results[line]?.spans ?? []) {
+        const last = blocks.at(-1);
+        const isKnown =
+          last &&
+          (line < last.endLine || (line === last.endLine && start < last.endColumn)) &&
+          (line > last.startLine || start >= last.startColumn);
+        const block = isKnown ? undefined : await this.blockAt(line, start);
+        if (block) blocks.push(block);
+      }
+    }
+    return blocks;
   }
 
   /** Analyzes lines up to and including the given one, pausing regularly. */
