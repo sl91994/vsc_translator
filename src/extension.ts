@@ -53,7 +53,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     log,
   );
   const finder = new CommentFinder(context.asAbsolutePath(join('dist', 'onig.wasm')), log);
-  const hovers = new TranslationHoverProvider(session, cache, finder, log);
+  const hovers = new TranslationHoverProvider(
+    DOCUMENT_SCHEMES.map((scheme) => ({ scheme })),
+    session,
+    cache,
+    finder,
+    log,
+  );
+  hovers.register();
   const statusBar = new StatusBar(session);
 
   context.subscriptions.push(
@@ -61,10 +68,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     session,
     finder,
     statusBar,
-    vscode.languages.registerHoverProvider(
-      DOCUMENT_SCHEMES.map((scheme) => ({ scheme })),
-      hovers,
-    ),
+    hovers,
     ...registerCommands(apiKeys, session, cache, hovers),
   );
 

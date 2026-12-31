@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { escapeMarkdown, inlineCode, renderSegments, toPlainText } from '../../src/ui/markdown';
+import {
+  codeBlock,
+  escapeMarkdown,
+  inlineCode,
+  link,
+  renderSegment,
+  toPlainText,
+} from '../../src/ui/markdown';
 
 describe('escapeMarkdown', () => {
   it.each([
@@ -25,7 +32,26 @@ describe('inlineCode', () => {
   });
 });
 
-describe('renderSegments', () => {
+describe('codeBlock', () => {
+  it('uses a fence that the code does not contain', () => {
+    expect(codeBlock('a', 'c++')).toBe('```c++\na\n```');
+    expect(codeBlock('```\na', 'md x')).toBe('````md\n```\na\n````');
+  });
+});
+
+describe('link', () => {
+  it.each([
+    ['https://e.com/a_(b)', '[x](<https://e.com/a_(b)>)'],
+    ['https://e.com/> [y](command:evil)', '[x](<https://e.com/%3E%20[y](command:evil)>)'],
+    ['command:vscTranslator.clearCache', 'x'],
+    [' command:evil', 'x'],
+    ['', 'x'],
+  ])('renders the address "%s" safely', (address, expected) => {
+    expect(link('x', address)).toBe(expected);
+  });
+});
+
+describe('renderSegment', () => {
   const items = [
     {
       segment: { text: '', label: '@param path' },
@@ -39,7 +65,10 @@ describe('renderSegments', () => {
   ];
 
   it('combines labels, list markers and terms', () => {
-    expect(renderSegments(items)).toBe('`@param path` 開く `file_name` です\n\n2\\. 次');
+    expect(items.map((item) => renderSegment(item))).toEqual([
+      '`@param path` 開く `file_name` です',
+      '2\\. 次',
+    ]);
     expect(toPlainText(items)).toBe('@param path 開く file_name です\n2. 次');
   });
 });

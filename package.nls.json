@@ -8,6 +8,7 @@
   "command.copyTranslation": "Copy Translation",
   "command.showMenu": "Show Menu",
   "config.enabled": "Translate comments when pointing at them. Can be turned off for single projects.",
+  "config.documentation": "Also translate the descriptions that appear when pointing at functions, types and other code.",
   "config.targetLanguage": "Language to translate into, for example `ja` or `zh-hans`. `auto` uses the display language of VS Code.",
   "config.provider": "Translation service. Use the command **VSC Translator: Set Up Translation** to enter its API key.",
   "config.azure.region": "Region of the Azure Translator resource, for example `japaneast`.",

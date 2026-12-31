@@ -8,6 +8,8 @@ export const SECTION = 'vscTranslator';
 /** Settings that decide how a document is translated. May differ between projects. */
 export interface DocumentSettings {
   readonly enabled: boolean;
+  /** Whether descriptions from other extensions are translated as well. */
+  readonly documentation: boolean;
   readonly targetLanguage: string;
   readonly glossary: Glossary;
 }
@@ -25,6 +27,7 @@ export function readDocumentSettings(document?: vscode.TextDocument): DocumentSe
   const config = vscode.workspace.getConfiguration(SECTION, document);
   return {
     enabled: config.get('enabled', true),
+    documentation: config.get('documentation', true),
     targetLanguage: resolveTargetLanguage(
       config.get('targetLanguage', 'auto'),
       vscode.env.language,

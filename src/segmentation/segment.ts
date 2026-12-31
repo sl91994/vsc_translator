@@ -20,10 +20,10 @@ const BULLET = /^([-*+•]|\d{1,3}[.)])\s+(?=\S)/;
 
 /** JSDoc, Javadoc, Doxygen and Sphinx tags that are followed by a name. */
 const NAMED_TAG =
-  /^(?:[@\\](?:param|arg|argument|tparam|typeparam|template|property|prop|throws|exception|raises)(?:\[[^\]]*\])?(?:\s+\{[^}]*\})?\s+(?:\[[^\]]*\]|[^\s:-]\S*)|:(?:param|parameter|arg|argument|key|keyword|raises|type|var|ivar|cvar)\s+[^:]+:)(?:\s+-(?=\s))?/;
+  /^(?:[@\\](?:param|arg|argument|tparam|typeparam|template|property|prop|throws|exception|raises)(?:\[[^\]]*\])?(?:\s+\{[^}]*\})?\s+(?:\[[^\]]*\]|[^\s:–—-]\S*)|:(?:param|parameter|arg|argument|key|keyword|raises|type|var|ivar|cvar)\s+[^:]+:)(?:\s+[-–—](?=\s))?/;
 
 /** Any other documentation tag, with an optional type. */
-const TAG = /^(?:[@\\][A-Za-z][\w-]*(?:\s+\{[^}]*\})?|:[A-Za-z][\w-]*:)(?=\s|$)(?:\s+-(?=\s))?/;
+const TAG = /^(?:[@\\][A-Za-z][\w-]*(?:\s+\{[^}]*\})?|:[A-Za-z][\w-]*:)(?=\s|$)(?:\s+[-–—](?=\s))?/;
 
 /** Google style entry such as `name (int): text`. Only valid when indented. */
 const INDENTED_ENTRY = /^\*{0,2}[A-Za-z_][\w.]*(?:\s*\([^)]*\))?\s*:(?=\s+\S)/;
@@ -72,8 +72,12 @@ const UNDERLINE = /^(?:-{3,}|={3,}|~{3,}|\^{3,})$/;
 /** Reference such as `.. [1]` in a Sphinx document. */
 const CITATION = /^\.\. (\[\w+\])\s+/;
 
-/** Splits a comment into paragraphs. Code examples, tables and tool directives are dropped. */
-export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
+/**
+ * Splits a comment into paragraphs. Code examples, tables and tool directives are dropped.
+ *
+ * @param section Underlined heading above the first line, if there is one.
+ */
+export function splitIntoSegments(lines: readonly CommentLine[], section?: string): Segment[] {
   const segments: Segment[] = [];
   let current:
     { text: string; label?: string | undefined; bullet?: string | undefined } | undefined;
@@ -84,8 +88,6 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
   let afterBlank = true;
   /** Whether the last paragraph was a list item or tag, whose later paragraphs are indented. */
   let insideItem = false;
-  /** Last heading that was underlined. */
-  let section: string | undefined;
 
   const flush = (): void => {
     const text = simplifyInline(current?.text ?? '');
@@ -93,7 +95,7 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
     current = undefined;
   };
 
-  for (const line of removeLayout(lines)) {
+  for (const [index, line] of removeLayout(lines).entries()) {
     const indent = line.length - line.trimStart().length;
     let text = line.trim().replace(XML_CLOSE, '').trimEnd();
 
@@ -130,6 +132,7 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
     }
 
     const isHeading = /^#{1,6}\s/.test(text);
+    const isSeparate = lines[index]?.separate === true;
     text = text.replace(HEADING_DECORATION, '');
 
     const start = parseStart(text, indent, section);
@@ -139,7 +142,7 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
       flush();
       current = start;
       insideItem = true;
-    } else if (current && !isHeading && !WORK_MARK.test(text)) {
+    } else if (current && !isHeading && !WORK_MARK.test(text) && !(isSeparate && current.text)) {
       current.text = joinLines(current.text, text);
     } else {
       flush();
@@ -172,7 +175,7 @@ function parseStart(
   const tag =
     NAMED_TAG.exec(text) ?? TAG.exec(text) ?? (indent > 0 ? INDENTED_ENTRY.exec(text) : null);
   if (tag) {
-    return { label: tag[0].replace(/\s+-$/, ''), text: text.slice(tag[0].length).trim() };
+    return { label: tag[0].replace(/\s+[-–—]$/, ''), text: text.slice(tag[0].length).trim() };
   }
 
   const xml = XML_OPEN.exec(text);
