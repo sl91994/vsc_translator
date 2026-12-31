@@ -7,6 +7,7 @@ import {
   restore,
   type Glossary,
   type RestoredText,
+  type SourcePart,
 } from '../protection/protect';
 import { needsTranslation } from '../segmentation/language';
 import type { Scheduler } from './scheduler';
@@ -17,6 +18,13 @@ const CACHE_VERSION = 1;
 /** Finished translation of one paragraph. */
 export interface Translation extends RestoredText {
   readonly fromCache: boolean;
+}
+
+/** Paragraph in the form in which it is sent. */
+interface PreparedText {
+  readonly source: readonly SourcePart[];
+  readonly encoded: string;
+  readonly key: string;
 }
 
 /** Translates paragraphs, using the cache whenever possible. */
@@ -32,8 +40,37 @@ export class Translator {
   /**
    * Translates one paragraph. Returns undefined if there is nothing to translate, for example
    * because it is already written in the target language.
+   *
+   * @param isBackground See `Scheduler.submit`.
    */
-  async translate(text: string, signal: AbortSignal): Promise<Translation | undefined> {
+  async translate(
+    text: string,
+    signal: AbortSignal,
+    isBackground = false,
+  ): Promise<Translation | undefined> {
+    const prepared = this.prepare(text);
+    if (!prepared) return undefined;
+    const { key, encoded } = prepared;
+    const cached = await this.cache.get(key);
+    const answer =
+      cached ??
+      (await this.scheduler.submit(key, encoded, this.targetLanguage, signal, isBackground));
+    return this.finish(prepared, answer, cached !== undefined);
+  }
+
+  /**
+   * Looks a paragraph up without sending anything. Returns undefined if it would have to be
+   * sent, and otherwise the same as `translate`.
+   */
+  async lookUp(text: string): Promise<{ translation: Translation | undefined } | undefined> {
+    const prepared = this.prepare(text);
+    if (!prepared) return { translation: undefined };
+    const cached = await this.cache.get(prepared.key);
+    return cached === undefined ? undefined : { translation: this.finish(prepared, cached, true) };
+  }
+
+  /** Protects a paragraph and computes its key. Returns undefined if nothing is left to send. */
+  private prepare(text: string): PreparedText | undefined {
     if (!needsTranslation(text, this.targetLanguage)) return undefined;
     const source = protect(text, this.glossary);
     if (!hasTranslatableText(source)) return undefined;
@@ -45,15 +82,18 @@ export class Translator {
     const key = createHash('sha256')
       .update(JSON.stringify([CACHE_VERSION, id, this.targetLanguage, encoded]))
       .digest('hex');
+    return { source, encoded, key };
+  }
 
-    const cached = await this.cache.get(key);
-    const answer =
-      cached ?? (await this.scheduler.submit(key, encoded, this.targetLanguage, signal));
+  /** Puts the terms back into an answer. */
+  private finish(
+    { source, encoded }: PreparedText,
+    answer: string,
+    fromCache: boolean,
+  ): Translation | undefined {
     // Services return text unchanged that is already in the target language.
     if (answer === encoded) return undefined;
-    return {
-      ...restore(source, decode(answer, capabilities.markup)),
-      fromCache: cached !== undefined,
-    };
+    const { markup } = this.scheduler.provider.capabilities;
+    return { ...restore(source, decode(answer, markup)), fromCache };
   }
 }

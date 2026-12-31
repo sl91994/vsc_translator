@@ -36,8 +36,8 @@ function setUp(options: { maxItems?: number; limit?: number; used?: number } = {
     },
     options.limit,
   );
-  const submit = (text: string, signal = never): Promise<string> =>
-    scheduler.submit(text, text, 'ja', signal);
+  const submit = (text: string, signal = never, isBackground = false): Promise<string> =>
+    scheduler.submit(text, text, 'ja', signal, isBackground);
   return { scheduler, translate, stored, submit, used: () => used };
 }
 
@@ -99,6 +99,34 @@ describe('Scheduler', () => {
     expect(translate).toHaveBeenCalledTimes(40);
     // 30,000 characters are available at once and the other 10,000 take 20 seconds.
     expect(Date.now() - start).toBeGreaterThanOrEqual(19_900);
+  });
+
+  it('lets hovers go before texts that were sent automatically', async () => {
+    const { submit, translate } = setUp({ maxItems: 1 });
+    const background = ['a', 'b', 'c', 'd'].map((text) => submit(text, never, true));
+    const hovers = [submit('hover'), submit('d')];
+    await vi.runAllTimersAsync();
+    await Promise.all([...background, ...hovers]);
+    // Pointing at "d" moves it forward. It is older than the other hover and sent once.
+    expect(translate.mock.calls.map(([{ texts }]) => texts[0])).toEqual([
+      'd',
+      'hover',
+      'a',
+      'b',
+      'c',
+    ]);
+  });
+
+  it('keeps the last part of the monthly limit for hovers', async () => {
+    const { submit, translate } = setUp({ limit: 100, used: 90 });
+    const automatic = settle(submit('text', never, true));
+    await vi.runAllTimersAsync();
+    expect(await automatic).toMatchObject({ kind: 'budget' });
+    expect(translate).not.toHaveBeenCalled();
+    // Pointing at the same text right afterwards still works.
+    const hover = submit('text');
+    await vi.runAllTimersAsync();
+    expect(await hover).toBe('TEXT');
   });
 
   it('does not send texts that nobody waits for anymore', async () => {
