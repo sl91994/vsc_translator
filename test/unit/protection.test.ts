@@ -93,7 +93,7 @@ describe('protect', () => {
 });
 
 describe('markup', () => {
-  const styles: MarkupStyle[] = ['html', 'xml'];
+  const styles: MarkupStyle[] = ['html', 'xml', 'brackets'];
 
   it.each(styles)('survives a round trip in %s', (style) => {
     const text = 'If a < b && c > d, call `x<y>` &amp; "stop" <b>now</b>';
@@ -123,6 +123,17 @@ describe('markup', () => {
     expect(restored.map((part) => part.value).join('')).toBe(
       '（min_symbol、min_length）。必要です, ok',
     );
+  });
+
+  it('finds terms that a language model copied without the brackets', () => {
+    const parts = protect('Pass foo_bar and see https://example.com/x or foo_bar_baz');
+    const answer = 'foo_bar を渡し、⟦foo_bar_baz⟧ か URL1 を参照。⟧ URL10';
+    const { parts: restored, missing } = restore(parts, decode(answer, 'brackets'));
+    expect(restored.map((part) => part.value).join('')).toBe(
+      'foo_bar を渡し、foo_bar_baz か https://example.com/x を参照。URL10',
+    );
+    expect(restored.filter(({ isCode }) => isCode)).toHaveLength(3);
+    expect(missing).toEqual([]);
   });
 
   it('decodes entities once', () => {

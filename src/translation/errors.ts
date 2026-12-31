@@ -9,7 +9,9 @@ export type FailureKind =
   | 'rateLimited'
   | 'network'
   | 'server'
-  | 'invalidRequest';
+  | 'invalidRequest'
+  /** The address or the model does not exist. */
+  | 'notFound';
 
 /**
  * Failure that the shared pipeline knows how to handle. Messages end up in the log, so they

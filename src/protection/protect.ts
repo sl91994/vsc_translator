@@ -125,17 +125,36 @@ export function restore(
   const bySent = new Map(terms.map((term) => [term.sent, term]));
   const found = new Set<string>();
 
-  const parts = answer.map(({ type, value }): RichPart => {
-    const term = type === 'term' ? bySent.get(value.trim()) : undefined;
-    if (!term) return { value: value.replace(SPACE_AFTER_WIDE, ''), isCode: false };
-    found.add(term.sent);
-    return { value: term.display, isCode: term.isCode };
-  });
+  const marked = new Set(
+    answer.flatMap(({ type, value }) => (type === 'term' ? [value.trim()] : [])),
+  );
+  const unmarked = [...bySent.keys()].filter((sent) => !marked.has(sent));
+  const parts = answer
+    .flatMap((part) => findUnmarked(part, unmarked))
+    .map(({ type, value }): RichPart => {
+      const term = type === 'term' ? bySent.get(value.trim()) : undefined;
+      if (!term) return { value: value.replace(SPACE_AFTER_WIDE, ''), isCode: false };
+      found.add(term.sent);
+      return { value: term.display, isCode: term.isCode };
+    });
   const missing = [...bySent.values()].filter((term) => !found.has(term.sent));
   return {
     parts: parts.filter((part) => part.value !== ''),
     missing: missing.map((term) => term.display),
   };
+}
+
+/** Finds terms that came back intact but without their markup, as language models do it. */
+function findUnmarked(part: AnswerPart, terms: readonly string[]): AnswerPart[] {
+  if (part.type === 'term' || terms.length === 0) return [part];
+  const pattern = [...terms]
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join('|');
+  // Odd elements are the terms, since the pattern has one group.
+  return part.value
+    .split(new RegExp(`(?<![A-Za-z0-9_])(${pattern})(?![A-Za-z0-9_])`))
+    .map((value, index): AnswerPart => ({ type: index % 2 === 1 ? 'term' : 'text', value }));
 }
 
 /** Returns the ranges matched by a pattern, or by its first group if there is one. */

@@ -1,12 +1,15 @@
 import type { AnswerPart, SourcePart } from './protect';
 
 /** Notation that tells a provider which parts to leave alone. */
-export type MarkupStyle = 'html' | 'xml';
+export type MarkupStyle = 'html' | 'xml' | 'brackets';
 
 /** Element name that DeepL is told to ignore. Short, since markup may count as usage. */
 export const XML_TERM_TAG = 'x';
 
-/** Opening and closing tags by style. */
+/** Rare characters around terms for language models, which handle tags less reliably. */
+export const TERM_BRACKETS = ['⟦', '⟧'] as const;
+
+/** Markers around terms by style. */
 const TAGS: Readonly<Record<MarkupStyle, { open: string; close: string; pattern: RegExp }>> = {
   html: {
     open: '<span class="notranslate">',
@@ -18,7 +21,15 @@ const TAGS: Readonly<Record<MarkupStyle, { open: string; close: string; pattern:
     close: `</${XML_TERM_TAG}>`,
     pattern: new RegExp(`<${XML_TERM_TAG}>(.*?)</${XML_TERM_TAG}>`, 'gs'),
   },
+  brackets: {
+    open: TERM_BRACKETS[0],
+    close: TERM_BRACKETS[1],
+    pattern: new RegExp(`${TERM_BRACKETS[0]}(.*?)${TERM_BRACKETS[1]}`, 'gs'),
+  },
 };
+
+/** Bracket that a model left behind without its counterpart. */
+const STRAY_BRACKET = new RegExp(`[${TERM_BRACKETS.join('')}]`, 'g');
 
 /** Characters behind the named entities that providers return. */
 const ENTITIES: Readonly<Record<string, string>> = {
@@ -33,9 +44,10 @@ const ENTITIES: Readonly<Record<string, string>> = {
 /** Builds the text sent to a provider. */
 export function encode(parts: readonly SourcePart[], style: MarkupStyle): string {
   const { open, close } = TAGS[style];
+  const toMarkup = style === 'brackets' ? (text: string): string => text : escape;
   return parts
     .map((part) =>
-      part.type === 'text' ? escape(part.value) : open + escape(part.term.sent) + close,
+      part.type === 'text' ? toMarkup(part.value) : open + toMarkup(part.term.sent) + close,
     )
     .join('');
 }
@@ -44,14 +56,18 @@ export function encode(parts: readonly SourcePart[], style: MarkupStyle): string
 export function decode(answer: string, style: MarkupStyle): AnswerPart[] {
   const parts: AnswerPart[] = [];
   let position = 0;
+  const toText =
+    style === 'brackets'
+      ? (raw: string): string => raw.replace(STRAY_BRACKET, '')
+      : // Stray tags can remain when a provider breaks up an element.
+        (raw: string): string => unescape(raw.replace(/<[^>]*>/g, ''));
   const addText = (raw: string): void => {
-    // Remove stray tags, which can remain when a provider breaks up an element.
-    const value = unescape(raw.replace(/<[^>]*>/g, ''));
+    const value = toText(raw);
     if (value) parts.push({ type: 'text', value });
   };
   for (const match of answer.matchAll(TAGS[style].pattern)) {
     addText(answer.slice(position, match.index));
-    parts.push({ type: 'term', value: unescape((match[1] ?? '').replace(/<[^>]*>/g, '')) });
+    parts.push({ type: 'term', value: toText(match[1] ?? '') });
     position = match.index + match[0].length;
   }
   addText(answer.slice(position));
