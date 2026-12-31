@@ -1,0 +1,62 @@
+# Publishes a release with the packaged extension for every version tag.
+name: Release
+
+on:
+  push:
+    # The version of the extension comes from the tag, so v0.1 and v0.1.0 both mean 0.1.0.
+    tags:
+      - 'v[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Install dependencies
+        run: nix develop -c npm ci
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # Extensions need three numbers.
+          [[ "$version" == *.*.* ]] || version="$version.0"
+          nix develop -c npm run package -- "$version" --no-git-tag-version --no-update-package-json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vsix
+          path: '*.vsix'
+          if-no-files-found: error
+
+  # Kept apart, so that no code of dependencies ever runs with write access.
+  publish:
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vsix
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INSTALLATION: |
+            下の `.vsix` をダウンロードし，VS Code のコマンドパレットで「拡張機能: VSIX からのインストール...」を実行して選択してください．
+        run: |
+          # The release exists already if the tag was created together with it on the website.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" ./*.vsix --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" ./*.vsix --verify-tag \
+              --title "$GITHUB_REF_NAME" --notes "$INSTALLATION" --generate-notes
+          fi
