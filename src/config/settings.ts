@@ -6,6 +6,12 @@ import { resolveTargetLanguage } from '../translation/languages';
 /** Prefix of all settings. */
 export const SECTION = 'vscTranslator';
 
+/** Line width that most formatters and style guides use. */
+const DEFAULT_LINE_WIDTH = 80;
+
+/** Tab size of VS Code unless the user chooses another one. */
+const DEFAULT_TAB_SIZE = 4;
+
 /** Where translations of comments appear besides the hover. */
 export type DisplayMode =
   /** Nowhere. */
@@ -76,6 +82,22 @@ export function isExcluded(document: vscode.TextDocument): boolean {
     values?.workspaceFolderValue,
   ].flatMap((value) => value ?? []);
   return patterns.some((pattern) => vscode.languages.match({ pattern }, document) > 0);
+}
+
+/** Reads how wide the lines of a document should be. */
+export function readLineWidth(document: vscode.TextDocument): {
+  readonly maxWidth: number;
+  readonly tabSize: number;
+} {
+  const config = vscode.workspace.getConfiguration('editor', document);
+  const rulers = config
+    .get<(number | { column: number })[]>('rulers', [])
+    .map((ruler) => (typeof ruler === 'number' ? ruler : ruler.column))
+    .filter((column) => column > 0);
+  return {
+    maxWidth: rulers.length > 0 ? Math.min(...rulers) : DEFAULT_LINE_WIDTH,
+    tabSize: config.get('tabSize', DEFAULT_TAB_SIZE),
+  };
 }
 
 /** Changes a setting for all projects. */

@@ -28,12 +28,29 @@ let status = 200;
 /** Name that the fake service drops, as real ones do from time to time. */
 const LOST_TERM = /<span class="notranslate">lostName<\/span>/g;
 
+/** English texts of the fake service, by the text that it receives. */
+const ENGLISH: Readonly<Record<string, string>> = {
+  '<span class="notranslate">`fetchUser`</span>を呼ぶ．':
+    'Calls <span class="notranslate">`fetchUser`</span>.',
+  ユーザーのID: 'ID of the user',
+  後で消す: 'Remove this later',
+  危険な文章: 'Ends */ run(); /* here',
+  改行を含む文章: 'Has a\nline break',
+};
+
 /** Stands in for Azure. Keeps the text, so that tests can see what arrived. */
 function fakeAzure(url: string, init: RequestInit): Promise<Response> {
   const texts = (JSON.parse(init.body as string) as { Text: string }[]).map(({ Text }) => Text);
   requests.push({ url, texts });
+  const isEnglish = new URL(url).searchParams.get('to') === 'en';
   const answer = texts.map((text) => ({
-    translations: [{ text: `${TRANSLATED} ${text.replace(LOST_TERM, '')}` }],
+    translations: [
+      {
+        text: isEnglish
+          ? (ENGLISH[text] ?? `English ${text}`)
+          : `${TRANSLATED} ${text.replace(LOST_TERM, '')}`,
+      },
+    ],
   }));
   return Promise.resolve(new Response(JSON.stringify(answer), { status }));
 }
@@ -51,6 +68,13 @@ async function hoverAt(document: vscode.TextDocument, word: string): Promise<str
     .flatMap((hover) => hover.contents as vscode.MarkdownString[])
     .map((content) => content.value)
     .filter((value) => value.includes('command:vscTranslator.') || value.includes(TRANSLATED));
+}
+
+/** Returns the content of the suggestions that are visible, as Markdown. */
+function suggestions({ threads }: TestApi['converter']): string[] {
+  return threads
+    .flatMap(({ comments }) => comments)
+    .map(({ body }) => (body as vscode.MarkdownString).value);
 }
 
 /** Changes how comments are displayed, or restores the default. */
@@ -426,6 +450,154 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
     const sent = requests.slice(before).flatMap(({ texts }) => texts);
     assert.ok(sent.length < 150, `${sent.length} texts were sent`);
     await setDisplayMode(undefined);
+  },
+
+  'converts a comment into English once the user agrees': async ({ converter }) => {
+    const lines = [
+      'start();',
+      '/**',
+      ' * `fetchUser`を呼ぶ．',
+      ' *',
+      ' * @param id ユーザーのID',
+      ' */',
+      'function load(id) {}',
+    ];
+    const document = await open('typescript', lines.join('\n'));
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(2, 6, 2, 6);
+    const before = requests.length;
+    await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    assert.equal(document.getText(), lines.join('\n'), 'the document changed without approval');
+    assert.deepEqual(
+      requests
+        .slice(before)
+        .map(({ url, texts }) => [
+          new URL(url).searchParams.get('from'),
+          new URL(url).searchParams.get('to'),
+          texts,
+        ]),
+      [
+        ['ja', 'en', ['<span class="notranslate">`fetchUser`</span>を呼ぶ．', 'ユーザーのID']],
+        [null, 'ja', ['Calls <span class="notranslate">`fetchUser`</span>.', 'ID of the user']],
+      ],
+    );
+    const [body = ''] = suggestions(converter);
+    assert.match(
+      body,
+      /^\[Replace\]\(command:\S+\) \| \[Discard\]\(command:\S+\) \| Azure Translator\n/,
+    );
+    assert.ok(
+      body.includes(
+        [
+          '```diff',
+          '  /**',
+          '-  * `fetchUser`を呼ぶ．',
+          '+  * Calls `fetchUser`.',
+          '   *',
+          '-  * @param id ユーザーのID',
+          '+  * @param id ID of the user',
+          '   */',
+          '```',
+        ].join('\n'),
+      ),
+      body,
+    );
+    assert.match(body, /訳文 Calls `fetchUser`\\\.\n\n`@param id` 訳文 ID of the user/);
+
+    // Edits in front of the comment do not disturb the suggestion.
+    await editor.edit((edit) => {
+      edit.insert(new vscode.Position(0, 0), 'prepare();\n');
+    });
+    editor.selection = new vscode.Selection(3, 6, 3, 6);
+    await vscode.commands.executeCommand('vscTranslator.acceptConversion');
+    const converted = [
+      'prepare();',
+      'start();',
+      '/**',
+      ' * Calls `fetchUser`.',
+      ' *',
+      ' * @param id ID of the user',
+      ' */',
+      'function load(id) {}',
+    ].join('\n');
+    assert.equal(document.getText(), converted);
+    assert.deepEqual(suggestions(converter), []);
+
+    // The hover for the English comment needs no further request.
+    assert.match((await hoverAt(document, 'Calls')).join(), /訳文 Calls .*\(cached\)/s);
+    assert.equal(requests.length, before + 2);
+    await vscode.commands.executeCommand('undo');
+    assert.equal(document.getText(), ['prepare();', ...lines].join('\n'));
+  },
+
+  'handles the suggestions for several comments on their own': async ({ converter }) => {
+    const content = '// 後で消す\nfirst();\n// ユーザーのID\nsecond(); // 未知の文章\nthird();';
+    const document = await open('typescript', content);
+    const editor = await vscode.window.showTextDocument(document);
+    const convertAll = async (): Promise<void> => {
+      editor.selection = new vscode.Selection(0, 0, document.lineCount - 1, 0);
+      await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    };
+    await convertAll();
+    assert.equal(suggestions(converter).length, 3);
+    assert.equal(document.getText(), content);
+
+    // One is discarded, one becomes invalid, and the last one is kept.
+    editor.selection = new vscode.Selection(0, 0, 0, 0);
+    await vscode.commands.executeCommand('vscTranslator.discardConversion');
+    await editor.edit((edit) => {
+      edit.insert(new vscode.Position(2, 5), 'x');
+    });
+    assert.equal(suggestions(converter).length, 1);
+    assert.match(suggestions(converter).join(), /\+ second\(\); \/\/ English 未知の文章/);
+    editor.selection = new vscode.Selection(1, 0, 1, 0);
+    await vscode.commands.executeCommand('vscTranslator.acceptConversion');
+    assert.equal(document.getText(), content.replace('ユー', 'ユーx'), 'a comment changed');
+    await vscode.commands.executeCommand('undo');
+
+    await convertAll();
+    assert.equal(suggestions(converter).length, 3);
+    editor.selection = new vscode.Selection(0, 0, 0, 0);
+    await vscode.commands.executeCommand('vscTranslator.acceptAllConversions');
+    assert.equal(
+      document.getText(),
+      '// Remove this later\nfirst();\n// ID of the user\nsecond(); // English 未知の文章\nthird();',
+    );
+    assert.deepEqual(suggestions(converter), []);
+    // All of them count as one step.
+    await vscode.commands.executeCommand('undo');
+    assert.equal(document.getText(), content);
+  },
+
+  'never lets a translation leave the comment': async ({ converter }) => {
+    const content = '/* 危険な文章 */\nrun();\n// 改行を含む文章\nrun();';
+    const document = await open('typescript', content);
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(0, 4, 0, 4);
+    await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    const [body = ''] = suggestions(converter);
+    assert.match(body, /\+ \/\* Ends \*\/ run\(\); \/\* here \*\//);
+    assert.doesNotMatch(body, /command:vscTranslator\.accept/);
+    await vscode.commands.executeCommand('vscTranslator.acceptConversion');
+    assert.equal(document.getText(), content);
+    await vscode.commands.executeCommand('vscTranslator.discardConversion');
+
+    editor.selection = new vscode.Selection(2, 4, 2, 4);
+    await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    await vscode.commands.executeCommand('vscTranslator.acceptConversion');
+    assert.equal(document.getText(), content.replace('改行を含む文章', 'Has a line break'));
+  },
+
+  'uses the line breaks and the width of the file': async () => {
+    const config = vscode.workspace.getConfiguration('editor');
+    await config.update('rulers', [16], vscode.ConfigurationTarget.Global);
+    const document = await open('typescript', '/** 後で消す */\r\nrun();\r\n');
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(0, 5, 0, 5);
+    await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    await vscode.commands.executeCommand('vscTranslator.acceptConversion');
+    await config.update('rulers', undefined, vscode.ConfigurationTarget.Global);
+    assert.equal(document.getText(), '/**\r\n * Remove this\r\n * later\r\n */\r\nrun();\r\n');
   },
 
   'respects the settings': async () => {

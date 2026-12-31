@@ -6,6 +6,7 @@ import { describeError, Session } from './config/session';
 import type { Fetch } from './providers/types';
 import { registerCommands } from './ui/commands';
 import { CommentFinder } from './ui/commentFinder';
+import { Converter } from './ui/converter';
 import { DiagnosticHoverProvider } from './ui/diagnosticHover';
 import { HoverWriter } from './ui/hoverContent';
 import { TranslationHoverProvider } from './ui/hoverProvider';
@@ -33,6 +34,7 @@ export interface TestApi {
   readonly apiKeys: ApiKeys;
   readonly session: Session;
   readonly display: InlineDisplay;
+  readonly converter: Converter;
   /** Replaces the network, so that tests never call a real service. */
   setFetch(fetch: Fetch): void;
 }
@@ -75,6 +77,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
   );
   hovers.register();
   const statusBar = new StatusBar(session, display);
+  const converter = new Converter(session, cache, finder, writer);
 
   context.subscriptions.push(
     log,
@@ -83,7 +86,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     statusBar,
     hovers,
     display,
-    ...registerCommands(apiKeys, session, cache, writer, display),
+    converter,
+    ...registerCommands(apiKeys, session, cache, writer, display, converter),
   );
 
   await session.reload();
@@ -93,6 +97,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
       apiKeys,
       session,
       display,
+      converter,
       setFetch: (replacement) => {
         fetch = replacement;
       },

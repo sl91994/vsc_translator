@@ -12,6 +12,7 @@ import {
 } from '../config/settings';
 import type { Glossary } from '../protection/protect';
 import { COMMANDS } from './commandIds';
+import type { Converter } from './converter';
 import { isCopySource, type HoverWriter } from './hoverContent';
 import type { InlineDisplay } from './inlineDisplay';
 import { runSetup } from './setup';
@@ -23,8 +24,9 @@ export function registerCommands(
   cache: TranslationCache,
   writer: HoverWriter,
   display: InlineDisplay,
+  converter: Converter,
 ): vscode.Disposable[] {
-  const handlers: Record<keyof typeof COMMANDS, (argument?: unknown) => Promise<void>> = {
+  const handlers: Record<keyof typeof COMMANDS, (argument?: unknown) => Promise<void> | void> = {
     setup: () => runSetup(apiKeys, session),
     toggle: toggleEnabled,
     selectDisplayMode,
@@ -52,6 +54,12 @@ export function registerCommands(
       // Links in hovers pass this on. Without it, for example from a key, copy the translation.
       const text = writer.textFor(isCopySource(source) ? source : 'translation');
       await vscode.env.clipboard.writeText(text);
+    },
+    convert: () => converter.convert(),
+    accept: (target) => converter.accept(target),
+    acceptAll: (target) => converter.acceptAll(target),
+    discard: (target) => {
+      converter.discard(target);
     },
     showMenu,
   };
@@ -133,6 +141,7 @@ async function showMenu(): Promise<void> {
             command: COMMANDS.toggleDisplay,
           },
         ]),
+    { label: vscode.l10n.t('Convert comments into English'), command: COMMANDS.convert },
     { label: vscode.l10n.t('Reconnect to the service'), command: COMMANDS.reconnect },
     { label: vscode.l10n.t('Change service, API key or language'), command: COMMANDS.setup },
     { label: vscode.l10n.t('Add a term to the glossary'), command: COMMANDS.addTerm },
