@@ -10,7 +10,7 @@ export type SourcePart =
 
 /** Part of the text that must come back unchanged. */
 interface Term {
-  /** What the provider receives. Differs from the original for secrets. */
+  /** What the provider receives. Differs from the original for secrets and addresses. */
   readonly sent: string;
   /** What the user sees. Differs from the original for glossary terms. */
   readonly display: string;
@@ -30,6 +30,9 @@ export interface RestoredText {
   readonly missing: readonly string[];
 }
 
+/** Kinds of terms that are replaced before sending, and the names used instead. */
+const REPLACEMENTS: Partial<Record<TermKind, string>> = { secret: 'HIDDEN', url: 'URL' };
+
 /** Match of a protected term in the original text. */
 interface Match {
   readonly start: number;
@@ -47,10 +50,10 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
   };
 
   for (const { kind, pattern } of TERM_PATTERNS) {
-    if (kind !== 'secret') continue;
+    if (!REPLACEMENTS[kind]) continue;
     for (const [start, end] of findAll(text, pattern)) add({ start, end, kind });
   }
-  // The user's own terms take precedence over everything but secrets. Longer ones come
+  // The user's own terms take precedence over everything but hidden terms. Longer ones come
   // first, so that "race condition" wins over "race".
   const entries = Object.entries(glossary).sort(([a], [b]) => b.length - a.length);
   for (const [term, translation] of entries) {
@@ -61,23 +64,24 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
     }
   }
   for (const { kind, pattern } of TERM_PATTERNS) {
-    if (kind === 'secret') continue;
+    if (REPLACEMENTS[kind]) continue;
     for (const [start, end] of findAll(text, pattern)) add({ start, end, kind });
   }
 
   matches.sort((a, b) => a.start - b.start);
   const parts: SourcePart[] = [];
   let position = 0;
-  let secretCount = 0;
+  let hiddenCount = 0;
   for (const { start, end, kind, display } of matches) {
     if (start > position) parts.push({ type: 'text', value: text.slice(position, start) });
     const original = text.slice(start, end);
+    const replacement = REPLACEMENTS[kind];
     parts.push({
       type: 'term',
       term: {
-        sent: kind === 'secret' ? `HIDDEN${++secretCount}` : original,
+        sent: replacement ? `${replacement}${++hiddenCount}` : original,
         display: display ?? original,
-        isCode: kind === 'code',
+        isCode: kind === 'code' || kind === 'url',
       },
     });
     position = end;

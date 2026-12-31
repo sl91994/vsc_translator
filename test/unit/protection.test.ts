@@ -35,6 +35,7 @@ describe('protect', () => {
     'A well-known 50% rule - use it.',
     'This is 3 < 4 and 5 > 2.',
     'Hello World. It works with URLs!',
+    'When you _do_ want 1.5 or 2.0 of them',
   ])('leaves the prose "%s" alone', (text) => {
     expect(termsOf(text)).toEqual([]);
   });
@@ -48,6 +49,7 @@ describe('protect', () => {
     ['password = "hunter2!" for tests', 'hunter2!'],
     ['API_KEY: a1b2c3d4e5', 'a1b2c3d4e5'],
     ['connect to postgres://admin:s3cret@db.local/x now', 's3cret'],
+    ['see https://wiki.internal.example/page?token=abc for details', 'internal'],
     ['mail alice@example.com about it', 'alice@example.com'],
     ['id 279a2e9d-83b3-c416-7e2d-f721593e42a0:fx is ours', '279a2e9d'],
     ['`token=abc123def456` in backticks', 'abc123def456'],

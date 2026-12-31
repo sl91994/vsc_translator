@@ -5,7 +5,9 @@ export type TermKind =
   /** Shown as plain text. */
   | 'text'
   /** Replaced before sending, because it must never leave the machine. */
-  | 'secret';
+  | 'secret'
+  /** Replaced before sending as well, since addresses can reveal internal systems. */
+  | 'url';
 
 /** Pattern of text that must not be translated. */
 interface TermPattern {
@@ -38,6 +40,9 @@ const SECRETS: readonly RegExp[] = [
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
 ];
 
+/** Web addresses. They come first, so that an address is always replaced as a whole. */
+const URL = /\b(?:https?|wss?|ftp):\/\/[^\s<>"'`)\]]*[^\s<>"'`)\].,;:!?]/g;
+
 /** Code and other technical notation, from the most to the least specific. */
 const CODE: readonly RegExp[] = [
   /``[^`]+``|`[^`]+`/g,
@@ -45,7 +50,6 @@ const CODE: readonly RegExp[] = [
   /\{@\w+[^}]*\}/g,
   /:[a-z]+:`[^`]+`/g,
   /<\/?[A-Za-z][^<>]*>/g,
-  /\bhttps?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?]/g,
   // Calls such as foo() and Foo::bar().
   /(?<![\w$])[\w$]+(?:(?:\.|::|->|#)[\w$]+)*\(\)/g,
   /(?<![\w$])[\w$]+(?:(?:::|->)[\w$]+)+/g,
@@ -55,14 +59,14 @@ const CODE: readonly RegExp[] = [
   // Dotted names and file names. Parts need two characters, which excludes "e.g.".
   /(?<![\w$.])[\w$]{2,}(?:\.[A-Za-z_$][\w$]+)+(?![\w$])/g,
   // Command line options, variables and format specifiers.
-  /(?<![\w-])--?[A-Za-z][\w-]*(?:=[^\s,;)]+)?/g,
+  /(?<![\w`-])--?[A-Za-z][\w-]*(?:=[^\s,;)]+)?/g,
   /\$\{[^}]*\}|\$[A-Za-z_]\w*/g,
   /%(?:\(\w+\))?[-+#0]*\d*(?:\.\d+)?(?:l{0,2}[diufxXcsp]|q|v|w)\b/g,
   /(?<!\w)@[A-Za-z][\w-]*(?:\/[\w-]+)?/g,
-  // Identifiers: camelCase, PascalCase, snake_case and UPPER_CASE. "URLs" is not one.
+  // Identifiers, but neither `_emphasis_` nor "URLs": camelCase, PascalCase, snake_case and UPPER_CASE.
   /\b[a-z][a-z0-9]*(?:[A-Z][A-Za-z0-9]*)+\b/g,
   /\b(?:[A-Z][a-z0-9]+){2,}[A-Z]*\b|\b[A-Z]{2,}[a-z0-9]{2,}[A-Za-z0-9]*\b/g,
-  /(?<!\w)_*[A-Za-z][A-Za-z0-9]*(?:_+[A-Za-z0-9]+)+_*(?!\w)|(?<!\w)_+[A-Za-z]\w*/g,
+  /(?<!\w)_*[A-Za-z][A-Za-z0-9]*(?:_+[A-Za-z0-9]+)+_*(?!\w)|(?<!\w)(?!_[A-Za-z0-9]+_(?!\w))_+[A-Za-z]\w*/g,
 ];
 
 /** Notation that is kept but reads as normal text. */
@@ -70,11 +74,12 @@ const TEXT: readonly RegExp[] = [
   /\b(?:TODO|FIXME|XXX|HACK)\b(?:\([^)]*\))?/g,
   /(?<![\w&])#\d+\b/g,
   /\b(?:RFC|CVE|ISO|PEP)[- ]?\d[\d-]*\b/g,
-  /\bv?\d+(?:\.\d+)+(?:-[\w.]+)?\b/g,
+  /\b(?:v\d+(?:\.\d+)*|\d+(?:\.\d+){2,})(?:-[\w.]+)?\b/g,
 ];
 
 /** All patterns. When matches overlap, the earlier pattern wins. */
 export const TERM_PATTERNS: readonly TermPattern[] = [
+  { kind: 'url', pattern: URL },
   ...SECRETS.map((pattern): TermPattern => ({ kind: 'secret', pattern })),
   ...CODE.map((pattern): TermPattern => ({ kind: 'code', pattern })),
   ...TEXT.map((pattern): TermPattern => ({ kind: 'text', pattern })),
