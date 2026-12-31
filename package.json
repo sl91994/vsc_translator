@@ -1,0 +1,50 @@
+{
+  "name": "vsc-translator",
+  "displayName": "VSC Translator",
+  "description": "Translates code comments so that non-native English speakers can develop smoothly.",
+  "version": "0.0.1",
+  "private": true,
+  "publisher": "sl91994",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sl91994/vsc_translator.git"
+  },
+  "engines": {
+    "vscode": "^1.105.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace",
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:integration": "node esbuild.mjs --tests && node test/integration/run.mjs",
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "node esbuild.mjs --production"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.105.0",
+    "@vscode/test-electron": "4.0.0",
+    "esbuild": "0.28.2",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.79.0",
+    "vitest": "5.1.2"
+  }
+}
