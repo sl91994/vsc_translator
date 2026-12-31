@@ -37,7 +37,7 @@ function setUp(options: { maxItems?: number; limit?: number; used?: number } = {
     options.limit,
   );
   const submit = (text: string, signal = never, isBackground = false): Promise<string> =>
-    scheduler.submit(text, text, 'ja', signal, isBackground);
+    scheduler.submit(text, text, { targetLanguage: 'ja' }, signal, isBackground);
   return { scheduler, translate, stored, submit, used: () => used };
 }
 
@@ -276,6 +276,26 @@ describe('Translator', () => {
     expect(translate).toHaveBeenCalledTimes(1);
   });
 
+  it('names the language of the user if a text is written in it', async () => {
+    const { scheduler, cache, translate } = setUpTranslator();
+    const translator = new Translator(scheduler, cache, 'en', {}, { ownLanguage: 'ja' });
+    const answers = ['初期化処理', '설정', '値'].map((text) => translator.translate(text, never));
+    await vi.runAllTimersAsync();
+    await Promise.all(answers);
+    // Texts in different languages cannot share a request.
+    expect(translate.mock.calls.map(([request]) => request)).toEqual([
+      { texts: ['初期化処理', '値'], targetLanguage: 'en', sourceLanguage: 'ja' },
+      { texts: ['설정'], targetLanguage: 'en', sourceLanguage: undefined },
+    ]);
+    expect(translator.isTranslatable('Already in English')).toBe(false);
+  });
+
+  it('cannot tell English from other languages with the same letters', () => {
+    const { scheduler, cache } = setUpTranslator();
+    const translator = new Translator(scheduler, cache, 'en', {}, { ownLanguage: 'fr' });
+    expect(translator.isTranslatable('Ouvre la porte')).toBe(true);
+  });
+
   it('neither sends nor stores secrets', async () => {
     const { translator, translate, stored } = setUpTranslator();
     const answer = translator.translate('Log in with password=hunter2! first', never);
@@ -300,7 +320,7 @@ describe('Translator', () => {
 
   it('finds the same problem with other names in the cache', async () => {
     const { scheduler, cache, translate } = setUpTranslator();
-    const translator = new Translator(scheduler, cache, 'ja', {}, { names: [] });
+    const translator = new Translator(scheduler, cache, 'ja', {}, { message: { names: [] } });
     translate.mockResolvedValue(['名前 <span class="notranslate">CODE1</span> がありません']);
     const first = translator.translate("Cannot find name 'secretPlan'.", never);
     await vi.runAllTimersAsync();
@@ -315,7 +335,7 @@ describe('Translator', () => {
 
   it('judges the language of a message without its code', () => {
     const { scheduler, cache } = setUpTranslator();
-    const translator = new Translator(scheduler, cache, 'ja', {}, { names: [] });
+    const translator = new Translator(scheduler, cache, 'ja', {}, { message: { names: [] } });
     const type = 'dict[str, SomeVeryLongTypeName | AnotherVeryLongTypeName]';
     expect(translator.isTranslatable(`型 "${type}" が不明です`)).toBe(false);
     expect(translator.isTranslatable(`Type "${type}" is unknown`)).toBe(true);

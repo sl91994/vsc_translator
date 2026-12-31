@@ -49,7 +49,9 @@ export class DiagnosticHoverProvider implements vscode.HoverProvider {
       const block = toProblemBlock(problem);
       if (!block) return [];
       const names = namesAt(document, diagnostic.range);
-      const translator = new Translator(scheduler, this.cache, targetLanguage, glossary, { names });
+      const translator = new Translator(scheduler, this.cache, targetLanguage, glossary, {
+        message: { names },
+      });
       return [{ problem, block, translator }];
     });
     const { blocks, isCut } = limitLength(items.map(({ block }) => block));

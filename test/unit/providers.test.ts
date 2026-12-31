@@ -60,6 +60,23 @@ describe('Azure', () => {
   );
 });
 
+describe('a known source language', () => {
+  const known = { texts: ['a'], targetLanguage: 'en', sourceLanguage: 'zh-hans' };
+
+  it('is passed on to the services', async () => {
+    const azureFetch = respond(200, [{ translations: [{ text: 'A' }] }]);
+    await azure.create(credentials(), azureFetch).translate(known, signal);
+    expect(azureFetch.mock.calls[0]?.[0]).toMatch(/&to=en&textType=html&from=zh-Hans$/);
+
+    const deeplFetch = respond(200, { translations: [{ text: 'A' }] });
+    await deepl.create(credentials(), deeplFetch).translate(known, signal);
+    expect(JSON.parse(deeplFetch.mock.calls[0]?.[1].body as string)).toMatchObject({
+      source_lang: 'ZH',
+      target_lang: 'EN-US',
+    });
+  });
+});
+
 describe('DeepL', () => {
   const answer = { translations: [{ text: 'A' }, { text: 'B' }] };
 

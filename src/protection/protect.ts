@@ -1,3 +1,4 @@
+import { hasWord } from '../segmentation/language';
 import { QUOTED_CODE, TERM_PATTERNS, UNQUOTED_NAMES, type TermKind } from './patterns';
 
 /** Fixed translations by source term. `null` keeps the term as it is. */
@@ -150,7 +151,7 @@ export function describeOriginal(text: string, message?: MessageContext): RichPa
 
 /** Tells whether anything is left to translate once the terms are set aside. */
 export function hasTranslatableText(parts: readonly SourcePart[]): boolean {
-  return parts.some((part) => part.type === 'text' && /\p{L}{2}/u.test(part.value));
+  return parts.some((part) => part.type === 'text' && hasWord(part.value));
 }
 
 /** Piece of a provider's answer, in which terms still have the form they were sent in. */
@@ -180,7 +181,12 @@ export function restore(
       found.add(term.sent);
       return { value: term.display, isCode: term.isCode };
     });
-  const missing = [...bySent.values()].filter((term) => !found.has(term.sent));
+  const text = parts.map(({ value }) => value.toLowerCase()).join('');
+  const missing = [...bySent.values()].filter(
+    // Some services translate a term by themselves, and with luck as the user wants it.
+    ({ sent, display }) =>
+      !found.has(sent) && (display === sent || !text.includes(display.toLowerCase())),
+  );
   return {
     parts: parts.filter((part) => part.value !== ''),
     missing: missing.map((term) => term.display),

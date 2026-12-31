@@ -96,7 +96,12 @@ export class Session implements vscode.Disposable {
   ): Promise<string> {
     const { scheduler } = this.connect(definition, credentials, undefined);
     const text = targetLanguage === 'en' ? 'Bonjour le monde' : 'Hello, world!';
-    return scheduler.submit('verify', text, targetLanguage, AbortSignal.timeout(VERIFY_TIMEOUT_MS));
+    return scheduler.submit(
+      'verify',
+      text,
+      { targetLanguage },
+      AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+    );
   }
 
   /** Returns the usage of the selected service. */

@@ -1,4 +1,4 @@
-import type { TranslationProvider } from '../providers/types';
+import type { Languages, TranslationProvider } from '../providers/types';
 import { TranslationError } from './errors';
 import { CircuitBreaker, TokenBucket } from './limits';
 import type { UsageCounter } from './usage';
@@ -43,7 +43,7 @@ const TEMPORARY_FAILURES = new Set(['rateLimited', 'network', 'server']);
 interface Job {
   readonly key: string;
   readonly text: string;
-  readonly targetLanguage: string;
+  readonly languages: Languages;
   readonly characters: number;
   readonly answer: Promise<string>;
   readonly resolve: (answer: string) => void;
@@ -92,7 +92,7 @@ export class Scheduler {
   async submit(
     key: string,
     text: string,
-    targetLanguage: string,
+    languages: Languages,
     signal: AbortSignal,
     isBackground = false,
   ): Promise<string> {
@@ -101,7 +101,7 @@ export class Scheduler {
     if (!job) {
       const error = this.recentFailure(key) ?? this.breaker.check();
       if (error) throw error;
-      job = this.createJob(key, text, targetLanguage, isBackground);
+      job = this.createJob(key, text, languages, isBackground);
       this.jobs.set(key, job);
       this.queue.push(job);
       this.schedule(BATCH_WINDOW_MS);
@@ -133,14 +133,14 @@ export class Scheduler {
   }
 
   /** Creates a job that nobody waits for yet. */
-  private createJob(key: string, text: string, targetLanguage: string, isBackground: boolean): Job {
+  private createJob(key: string, text: string, languages: Languages, isBackground: boolean): Job {
     const { promise, resolve, reject } = Promise.withResolvers<string>();
     // Callers may all have given up, in which case nobody handles the failure.
     promise.catch(() => undefined);
     return {
       key,
       text,
-      targetLanguage,
+      languages,
       characters: [...text].length,
       answer: promise,
       resolve,
@@ -190,7 +190,8 @@ export class Scheduler {
     const batch: Job[] = [];
     let characters = 0;
     for (const job of this.queue) {
-      if (job.targetLanguage !== first?.targetLanguage) continue;
+      if (job.languages.targetLanguage !== first?.languages.targetLanguage) continue;
+      if (job.languages.sourceLanguage !== first.languages.sourceLanguage) continue;
       // Kept apart, because different limits apply to them.
       if (job.isBackground !== first.isBackground) continue;
       characters += job.characters;
@@ -236,7 +237,7 @@ export class Scheduler {
   private async requestWithRetries(batch: readonly Job[], characters: number): Promise<string[]> {
     const request = {
       texts: batch.map((job) => job.text),
-      targetLanguage: batch[0]?.targetLanguage ?? '',
+      ...(batch[0]?.languages ?? { targetLanguage: '' }),
     };
     for (let attempt = 0; ; attempt++) {
       const blocked = this.breaker.check();
