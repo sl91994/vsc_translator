@@ -1,7 +1,7 @@
 {
   "name": "vsc-translator",
   "displayName": "VSC Translator",
-  "description": "Translates code comments so that non-native English speakers can develop smoothly.",
+  "description": "%description%",
   "version": "0.0.1",
   "private": true,
   "publisher": "sl91994",
@@ -23,6 +23,132 @@
     "onStartupFinished"
   ],
   "main": "./dist/extension.js",
+  "l10n": "./l10n",
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "vscTranslator.setup",
+        "title": "%command.setup%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.toggle",
+        "title": "%command.toggle%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.addGlossaryTerm",
+        "title": "%command.addGlossaryTerm%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.clearCache",
+        "title": "%command.clearCache%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.removeApiKey",
+        "title": "%command.removeApiKey%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.copyTranslation",
+        "title": "%command.copyTranslation%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.showMenu",
+        "title": "%command.showMenu%",
+        "category": "VSC Translator"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "vscTranslator.copyTranslation",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "VSC Translator",
+      "properties": {
+        "vscTranslator.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%config.enabled%"
+        },
+        "vscTranslator.targetLanguage": {
+          "type": "string",
+          "default": "auto",
+          "scope": "resource",
+          "markdownDescription": "%config.targetLanguage%"
+        },
+        "vscTranslator.provider": {
+          "type": "string",
+          "enum": [
+            "azure",
+            "deepl"
+          ],
+          "enumItemLabels": [
+            "Azure Translator",
+            "DeepL"
+          ],
+          "default": "azure",
+          "scope": "application",
+          "markdownDescription": "%config.provider%"
+        },
+        "vscTranslator.azure.region": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "markdownDescription": "%config.azure.region%"
+        },
+        "vscTranslator.glossary": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default": {},
+          "scope": "resource",
+          "markdownDescription": "%config.glossary%"
+        },
+        "vscTranslator.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/.env*",
+            "**/*.pem",
+            "**/*.key"
+          ],
+          "scope": "resource",
+          "markdownDescription": "%config.exclude%"
+        },
+        "vscTranslator.monthlyCharLimit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "default": null,
+          "scope": "application",
+          "markdownDescription": "%config.monthlyCharLimit%"
+        }
+      }
+    }
+  },
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",

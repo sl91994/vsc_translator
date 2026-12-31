@@ -13,6 +13,8 @@ export const GENERIC_RULES: CommentRules = {
   block: [
     ['/*', '*/'],
     ['<!--', '-->'],
+    ['{-', '-}'],
+    ['(*', '*)'],
   ],
 };
 

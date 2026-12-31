@@ -1,11 +1,85 @@
+import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { TranslationCache } from './cache/translationCache';
+import { ApiKeys } from './config/apiKeys';
+import { describeError, Session } from './config/session';
+import type { Fetch } from './providers/types';
+import { registerCommands } from './ui/commands';
+import { CommentFinder } from './ui/commentFinder';
+import { TranslationHoverProvider } from './ui/hoverProvider';
+import { promptOnFirstRun } from './ui/setup';
+import { StatusBar } from './ui/statusBar';
 
 /** Name shown in the Output panel. */
 const OUTPUT_CHANNEL_NAME = 'VSC Translator';
 
+/** Kinds of documents to translate. Leaves out output panels and input fields. */
+const DOCUMENT_SCHEMES = [
+  'file',
+  'untitled',
+  'vscode-remote',
+  'vscode-vfs',
+  'vscode-notebook-cell',
+  'git',
+  'review',
+];
+
+/** Access for the integration tests. */
+export interface TestApi {
+  readonly apiKeys: ApiKeys;
+  readonly session: Session;
+  /** Replaces the network, so that tests never call a real service. */
+  setFetch(fetch: Fetch): void;
+}
+
 /** Called by VS Code once the extension is activated. Wires up all components. */
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(context: vscode.ExtensionContext): Promise<TestApi | undefined> {
+  const isTest = context.extensionMode === vscode.ExtensionMode.Test;
+  let fetch: Fetch = isTest
+    ? () => Promise.reject(new Error('no network in tests'))
+    : globalThis.fetch;
+
   const log = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME, { log: true });
-  context.subscriptions.push(log);
+  const storage = context.globalStorageUri.fsPath;
+  const cache = new TranslationCache(join(storage, 'cache'), (error) => {
+    log.warn(`The cache could not be used: ${describeError(error)}`);
+  });
+  const apiKeys = new ApiKeys(context.secrets);
+  const session = new Session(
+    apiKeys,
+    cache,
+    join(storage, 'usage'),
+    (url, init) => fetch(url, init),
+    log,
+  );
+  const finder = new CommentFinder(context.asAbsolutePath(join('dist', 'onig.wasm')), log);
+  const hovers = new TranslationHoverProvider(session, cache, finder, log);
+  const statusBar = new StatusBar(session);
+
+  context.subscriptions.push(
+    log,
+    session,
+    finder,
+    statusBar,
+    vscode.languages.registerHoverProvider(
+      DOCUMENT_SCHEMES.map((scheme) => ({ scheme })),
+      hovers,
+    ),
+    ...registerCommands(apiKeys, session, cache, hovers),
+  );
+
+  await session.reload();
   log.info('Extension activated.');
+  if (isTest) {
+    return {
+      apiKeys,
+      session,
+      setFetch: (replacement) => {
+        fetch = replacement;
+      },
+    };
+  }
+  // Do not wait for the user, since activation has to finish.
+  void promptOnFirstRun(context, apiKeys, session);
+  return undefined;
 }

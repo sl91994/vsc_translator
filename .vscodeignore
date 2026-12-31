@@ -1,5 +1,10 @@
 # Ship only what is listed here.
 **
 !dist/extension.js
+!dist/onig.wasm
+!dist/THIRD_PARTY_LICENSES.txt
+!l10n/*.json
+!package.nls.json
+!package.nls.*.json
 !package.json
 !README.md

@@ -1,0 +1,17 @@
+{
+  "description": "Translates code comments when you point at them, in any programming language.",
+  "command.setup": "Set Up Translation",
+  "command.toggle": "Pause or Resume Translation",
+  "command.addGlossaryTerm": "Add a Term to the Glossary",
+  "command.clearCache": "Delete Saved Translations",
+  "command.removeApiKey": "Delete the API Key",
+  "command.copyTranslation": "Copy Translation",
+  "command.showMenu": "Show Menu",
+  "config.enabled": "Translate comments when pointing at them. Can be turned off for single projects.",
+  "config.targetLanguage": "Language to translate into, for example `ja` or `zh-hans`. `auto` uses the display language of VS Code.",
+  "config.provider": "Translation service. Use the command **VSC Translator: Set Up Translation** to enter its API key.",
+  "config.azure.region": "Region of the Azure Translator resource, for example `japaneast`.",
+  "config.glossary": "Fixed translations, for example `\"race condition\": \"競合状態\"`. Use `null` to keep a term as it is.",
+  "config.exclude": "Files that are never translated. Projects can add patterns but not remove yours.",
+  "config.monthlyCharLimit": "Characters that may be sent per month. `null` uses the free allowance of the service."
+}

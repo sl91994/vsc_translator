@@ -1,0 +1,94 @@
+import * as vscode from 'vscode';
+import { collectGrammars, loadCommentRules } from '../config/languageAssets';
+import { describeError } from '../config/session';
+import { CommentIndex } from '../extraction/commentIndex';
+import { GrammarRegistry } from '../extraction/grammarRegistry';
+import { GENERIC_RULES, MarkerAnalyzer } from '../extraction/markerAnalyzer';
+import { TextMateAnalyzer } from '../extraction/textMateAnalyzer';
+import type { CommentBlock, LineAnalyzer, LineSource } from '../extraction/types';
+
+/** Finds comments in open documents of any language. */
+export class CommentFinder implements vscode.Disposable {
+  private registry: GrammarRegistry;
+  /** Indexes by document. They are dropped when the document is closed. */
+  private indexes = new WeakMap<vscode.TextDocument, Promise<CommentIndex>>();
+  /** Indexes that exist already and must be told about edits. */
+  private loaded = new WeakMap<vscode.TextDocument, CommentIndex>();
+  private readonly subscriptions: vscode.Disposable[];
+
+  constructor(
+    private readonly wasmPath: string,
+    private readonly log: vscode.LogOutputChannel,
+  ) {
+    this.registry = new GrammarRegistry(collectGrammars(), wasmPath);
+    this.subscriptions = [
+      vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+        const firstLine = Math.min(...contentChanges.map((change) => change.range.start.line));
+        this.loaded.get(document)?.invalidateFrom(firstLine);
+      }),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        // Also happens when the language of a document changes.
+        this.indexes.delete(document);
+        this.loaded.delete(document);
+      }),
+      vscode.extensions.onDidChange(() => {
+        this.reset();
+      }),
+    ];
+  }
+
+  /** Returns the comment at a position. */
+  async blockAt(
+    document: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<CommentBlock | undefined> {
+    let index = this.indexes.get(document);
+    if (!index) {
+      index = this.createIndex(document);
+      this.indexes.set(document, index);
+    }
+    return (await index).blockAt(position.line, position.character);
+  }
+
+  dispose(): void {
+    for (const subscription of this.subscriptions) subscription.dispose();
+  }
+
+  /** Starts over with the grammars that are installed now. */
+  private reset(): void {
+    this.registry = new GrammarRegistry(collectGrammars(), this.wasmPath);
+    this.indexes = new WeakMap();
+    this.loaded = new WeakMap();
+  }
+
+  /** Creates the index of a document with the best analyzer for its language. */
+  private async createIndex(document: vscode.TextDocument): Promise<CommentIndex> {
+    const analyzer = await this.chooseAnalyzer(document.languageId);
+    const source: LineSource = {
+      get lineCount() {
+        return document.lineCount;
+      },
+      lineAt: (line) => document.lineAt(line).text,
+    };
+    const index = new CommentIndex(source, analyzer);
+    this.loaded.set(document, index);
+    return index;
+  }
+
+  /** Prefers a grammar, then the configured markers, and finally common markers. */
+  private async chooseAnalyzer(languageId: string): Promise<LineAnalyzer<unknown>> {
+    try {
+      const grammar = await this.registry.load(languageId);
+      if (grammar) return new TextMateAnalyzer(grammar);
+    } catch (error) {
+      this.log.warn(`Grammar of ${languageId} could not be loaded: ${describeError(error)}`);
+    }
+    try {
+      const rules = await loadCommentRules(languageId);
+      if (rules) return new MarkerAnalyzer(rules);
+    } catch (error) {
+      this.log.warn(`Markers of ${languageId} could not be loaded: ${describeError(error)}`);
+    }
+    return new MarkerAnalyzer(GENERIC_RULES, true);
+  }
+}
