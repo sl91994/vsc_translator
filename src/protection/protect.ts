@@ -30,6 +30,12 @@ export interface RestoredText {
   readonly missing: readonly string[];
 }
 
+/**
+ * Spaces after punctuation that already includes a gap. Services add them in Japanese and
+ * Chinese texts, mostly next to protected terms.
+ */
+const SPACE_AFTER_WIDE = /(?<=[、。，．！？：；（）「」『』【】])[ \t]+/g;
+
 /** Kinds of terms that are replaced before sending, and the names used instead. */
 const REPLACEMENTS: Partial<Record<TermKind, string>> = { secret: 'HIDDEN', url: 'URL' };
 
@@ -90,6 +96,15 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
   return parts;
 }
 
+/** Splits text that is shown without a translation, so that its terms still look like code. */
+export function describeOriginal(text: string): RichPart[] {
+  return protect(text).map((part) =>
+    part.type === 'text'
+      ? { value: part.value, isCode: false }
+      : { value: part.term.display, isCode: part.term.isCode },
+  );
+}
+
 /** Tells whether anything is left to translate once the terms are set aside. */
 export function hasTranslatableText(parts: readonly SourcePart[]): boolean {
   return parts.some((part) => part.type === 'text' && /\p{L}{2}/u.test(part.value));
@@ -112,7 +127,7 @@ export function restore(
 
   const parts = answer.map(({ type, value }): RichPart => {
     const term = type === 'term' ? bySent.get(value.trim()) : undefined;
-    if (!term) return { value, isCode: false };
+    if (!term) return { value: value.replace(SPACE_AFTER_WIDE, ''), isCode: false };
     found.add(term.sent);
     return { value: term.display, isCode: term.isCode };
   });

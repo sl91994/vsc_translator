@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { protect } from '../../src/protection/protect';
 import { splitIntoSegments } from '../../src/segmentation/segment';
-import { inlineCode, renderSegments } from '../../src/ui/markdown';
+import { parseDocumentation } from '../../src/ui/documentation';
+import { inlineCode, renderSegment } from '../../src/ui/markdown';
 
 /**
  * Comments come from repositories that the user may not trust. None of them may freeze the
@@ -22,6 +23,9 @@ describe('repetitive comments', () => {
     '$',
     'a@',
     '-',
+    'a(',
+    'a(b)',
+    'a((b)',
     ' ',
   ])('are processed quickly: "%s"', (seed) => {
     const text = `${seed.repeat(5000 / seed.length)}!`;
@@ -32,9 +36,18 @@ describe('repetitive comments', () => {
         value: part.type === 'text' ? part.value : part.term.display,
         isCode: part.type === 'term',
       }));
-      renderSegments([{ segment, parts }]);
+      renderSegment({ segment, parts });
     }
     inlineCode(text);
     expect(performance.now() - start).toBeLessThan(500);
   });
+
+  it.each(['`', '*', '_', '[', '[a](', '<a ', '> ', '- ', '|', '&nbsp;', '**a*', '  \n'])(
+    'are processed quickly in documentation: "%s"',
+    (seed) => {
+      const start = performance.now();
+      parseDocumentation(`${seed.repeat(20_000 / seed.length)}!`);
+      expect(performance.now() - start).toBeLessThan(1000);
+    },
+  );
 });

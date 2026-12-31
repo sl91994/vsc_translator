@@ -64,7 +64,7 @@ function escape(text: string): string {
 }
 
 /** Replaces entities in one pass, so that `&amp;lt;` becomes `&lt;` and not `<`. */
-function unescape(text: string): string {
+export function unescape(text: string): string {
   return text.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (whole, dec, hex, name) => {
     if (typeof dec === 'string') return codePoint(Number(dec), whole);
     if (typeof hex === 'string') return codePoint(parseInt(hex, 16), whole);

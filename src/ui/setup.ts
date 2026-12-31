@@ -100,11 +100,11 @@ async function confirmSending({ label, signUpUrl }: ProviderDefinition): Promise
   const proceed = vscode.l10n.t('Enter API key');
   const signUp = vscode.l10n.t('How to get an API key');
   const choice = await vscode.window.showInformationMessage(
-    vscode.l10n.t('Comments are sent to {0}', label),
+    vscode.l10n.t('Texts are sent to {0}', label),
     {
       modal: true,
       detail: vscode.l10n.t(
-        'Comments that you point at and text that you select are sent to this service. Other code is not sent. Passwords and keys inside comments are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.',
+        'Comments and descriptions of code that you point at, and text that you select, are sent to this service. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.',
       ),
     },
     proceed,

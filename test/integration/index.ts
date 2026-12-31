@@ -10,6 +10,9 @@ const EXTENSION_ID = 'sl91994.vsc-translator';
 /** How long to wait for the editor to activate the extension on its own. */
 const ACTIVATION_TIMEOUT_MS = 20_000;
 
+/** How long to wait for the TypeScript extension that comes with the editor. */
+const LANGUAGE_SERVER_TIMEOUT_MS = 40_000;
+
 /** Beginning of every translation of the fake service. */
 const TRANSLATED = '訳文';
 
@@ -117,6 +120,92 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
     const editor = await vscode.window.showTextDocument(document);
     editor.selection = new vscode.Selection(0, 0, 0, 11);
     assert.match((await hoverAt(document, 'words')).join(), /訳文 Plain words/);
+  },
+
+  'removes the markers of a selected comment': async () => {
+    const document = await open('c', '/* Selected\ncomment. */');
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(0, 0, 1, 11);
+    assert.match((await hoverAt(document, 'Selected')).join(), /訳文 Selected comment\\\.\n/);
+  },
+
+  'translates the descriptions of other extensions': async () => {
+    const document = await open('plaintext', 'client.send(data)');
+    const position = new vscode.Position(0, 8);
+    const description =
+      '```rust\nfn send()\n```\n\n---\n\nSends *the* data.\n\n# Errors\n\nMay fail.';
+    const buttons = new vscode.MarkdownString('Go to [Client](command:other.open)');
+    buttons.isTrusted = true;
+    const commit = new vscode.MarkdownString('$(git-commit) Alice wrote this', true);
+    let calls = 0;
+    // Registered after this extension, as language servers usually are.
+    const provider = vscode.languages.registerHoverProvider('plaintext', {
+      provideHover: () => {
+        calls++;
+        return new vscode.Hover([new vscode.MarkdownString(description), buttons, commit]);
+      },
+    });
+    /** Returns the first content of every hover, with the original in front. */
+    const readAll = async (): Promise<string[]> =>
+      (
+        await vscode.commands.executeCommand<vscode.Hover[]>(
+          'vscode.executeHoverProvider',
+          document.uri,
+          position,
+        )
+      )
+        .map((hover) => (hover.contents[0] as vscode.MarkdownString).value)
+        .sort((a, b) => Number(a.includes(TRANSLATED)) - Number(b.includes(TRANSLATED)));
+
+    try {
+      const before = requests.length;
+      const [original, translated = '', ...others] = await readAll();
+      assert.equal(original, description);
+      assert.deepEqual(others, []);
+      assert.ok(
+        translated.startsWith(
+          `\`\`\`rust\nfn send()\n\`\`\`\n\n---\n\n${TRANSLATED} Sends the data\\.\n\n# ${TRANSLATED} Errors\n\n${TRANSLATED} May fail\\.\n\n---`,
+        ),
+        translated,
+      );
+      // Once for the editor and once for the translation, so there was no loop.
+      assert.equal(calls, 2);
+      assert.deepEqual(
+        requests
+          .slice(before)
+          .flatMap(({ texts }) => texts)
+          .sort(),
+        ['Errors', 'May fail.', 'Sends the data.'],
+      );
+
+      // The next time everything comes from the cache, after the provider was registered again.
+      const [, cached = ''] = await readAll();
+      assert.match(cached, /\(cached\)/);
+      assert.equal(requests.length, before + 1);
+
+      const config = vscode.workspace.getConfiguration('vscTranslator');
+      await config.update('documentation', false, vscode.ConfigurationTarget.Global);
+      assert.deepEqual(await readAll(), [description]);
+      await config.update('documentation', undefined, vscode.ConfigurationTarget.Global);
+    } finally {
+      provider.dispose();
+    }
+    assert.deepEqual(await readAll(), []);
+  },
+
+  'translates the hovers of a real language server': async () => {
+    const document = await open(
+      'typescript',
+      '/** Opens the door. @param key - Fits the lock. */\nfunction enter(key: string) {}\nenter("");',
+    );
+    const deadline = Date.now() + LANGUAGE_SERVER_TIMEOUT_MS;
+    let content = '';
+    while (!content && Date.now() < deadline) {
+      [content = ''] = await hoverAt(document, 'enter("")');
+      if (!content) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.match(content, /訳文 Opens the door\\\./);
+    assert.match(content, /`@param key` 訳文 Fits the lock\\\./);
   },
 
   'respects the settings': async () => {
