@@ -329,12 +329,18 @@ APIキーは設定ファイルに書かせず，専用コマンドで入力し�
 
 | 項目 | 採用 |
 | - | - |
-| 言語 | TypeScript (strict) |
+| 対応する VS Code | 1.105 以降 (同梱の Node.js が22系) |
+| 言語 | TypeScript 6.0 (strict)．7系は typescript-eslint が対応してから移行する |
 | 開発環境 | nix flakes の devShell (Node.js，npm，vsce) |
 | バンドル | esbuild |
 | 単体テスト | Vitest |
+| 統合テスト | VSCodium を仮想ディスプレイ上で起動する (`nix develop .#integration`) |
 | 静的検査 | ESLint，Prettier，`tsc --noEmit` |
 | CI | GitHub Actions で `nix develop` を使い，検査・テスト・パッケージ作成を行う |
+
+統合テストに VSCodium を使うのは，配布されている VS Code の実行ファイルが NixOS で動かず，nixpkgs 版の VS Code は unfree のためです．
+
+`vscode` を import できるのは `extension.ts`，`ui/`，`config/` だけです．違反は ESLint で検出します．
 
 WSL や SSH では，言語拡張と同じ側で動くよう `extensionKind` を `["workspace", "ui"]` にします．反対側だけに入っている拡張機能の文法は読めないため，その場合は抽出方法の2番目以降で対応します．
 
@@ -373,6 +379,5 @@ WSL や SSH では，言語拡張と同じ側で動くよう `extensionKind` を
 
 | 項目 | 決め方 |
 | - | - |
-| 既定のサービスを Azure のままにするか | フェーズ1で，同じコメントを Azure と DeepL で訳して比べる |
 | ライブラリ説明の翻訳を既定で有効にするか | フェーズ1と2で実際の使用量を見て，無料枠に収まるなら有効にする |
-| 対応する VS Code の最低バージョン | フェーズ0で，使用するAPIに合わせて決める |
+| ライセンスと公開方法 | Marketplace 等で公開するかも含め，公開前にユーザーが決める |

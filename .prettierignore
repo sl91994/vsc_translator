@@ -1,0 +1,8 @@
+dist/
+out/
+coverage/
+package-lock.json
+flake.lock
+
+# Documents are written by hand in Japanese.
+*.md

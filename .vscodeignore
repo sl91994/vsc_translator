@@ -1,0 +1,5 @@
+# Ship only what is listed here.
+**
+!dist/extension.js
+!package.json
+!README.md

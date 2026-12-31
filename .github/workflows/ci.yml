@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Cancel outdated runs of the same branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Install dependencies
+        run: nix develop -c npm ci
+      - name: Lint workflows and Nix files
+        run: nix develop -c sh -c 'actionlint && nixfmt --check flake.nix'
+      - name: Check formatting
+        run: nix develop -c npm run format:check
+      - name: Lint
+        run: nix develop -c npm run lint
+      - name: Type-check
+        run: nix develop -c npm run typecheck
+      - name: Unit tests
+        run: nix develop -c npm test
+      - name: Package
+        run: nix develop -c npm run package
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Install dependencies
+        run: nix develop .#integration -c npm ci
+      - name: Launch the extension in an editor
+        run: nix develop .#integration -c xvfb-run -a npm run test:integration
