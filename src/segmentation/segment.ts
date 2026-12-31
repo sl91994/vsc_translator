@@ -1,5 +1,6 @@
 import type { CommentLine } from '../extraction/types';
 import { isDirective } from './directives';
+import { isCommentedOutCode, isSentence } from './exclusions';
 import { simplifyInline } from './inline';
 
 /** A paragraph of a comment. This is the unit of translation and caching. */
@@ -10,6 +11,27 @@ export interface Segment {
   readonly label?: string | undefined;
   /** List marker such as `-` or `1.`. */
   readonly bullet?: string | undefined;
+  /** Whether this is code that was turned off. Only worth translating if the user asks for it. */
+  readonly isCode?: boolean | undefined;
+  /** Where the text was found, without the label and list marker. One entry per line. */
+  readonly source?: readonly SourceRange[] | undefined;
+}
+
+/** Part of a comment line that belongs to a paragraph. */
+export interface SourceRange {
+  /** Index of the line within the comment. */
+  readonly line: number;
+  /** Offsets within the text of that line. */
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Paragraph that is still being collected. */
+interface Draft {
+  text: string;
+  readonly label?: string | undefined;
+  readonly bullet?: string | undefined;
+  readonly isCode?: boolean;
 }
 
 /** Indentation after a blank line from which text is taken for a code example. */
@@ -79,8 +101,9 @@ const CITATION = /^\.\. (\[\w+\])\s+/;
  */
 export function splitIntoSegments(lines: readonly CommentLine[], section?: string): Segment[] {
   const segments: Segment[] = [];
-  let current:
-    { text: string; label?: string | undefined; bullet?: string | undefined } | undefined;
+  let current: Draft | undefined;
+  /** Where the text of the current paragraph was found. */
+  let source: SourceRange[] = [];
   /** Recognizes the end of the code example that the current line is in. */
   let exampleEnd: RegExp | undefined;
   /** Whether the lines after an `@example` tag are being skipped. */
@@ -91,8 +114,9 @@ export function splitIntoSegments(lines: readonly CommentLine[], section?: strin
 
   const flush = (): void => {
     const text = simplifyInline(current?.text ?? '');
-    if (text) segments.push({ ...current, text });
+    if (text) segments.push({ ...current, text, source });
     current = undefined;
+    source = [];
   };
 
   for (const [index, line] of removeLayout(lines).entries()) {
@@ -135,7 +159,12 @@ export function splitIntoSegments(lines: readonly CommentLine[], section?: strin
     const isSeparate = lines[index]?.separate === true;
     text = text.replace(HEADING_DECORATION, '');
 
-    const start = parseStart(text, indent, section);
+    // A line that only looks like code may be a part of a sentence.
+    const canStartCode = !current?.text || /[.:!?]$/.test(current.text);
+    const isCode = current?.isCode ? !isSentence(text) : canStartCode && isCommentedOutCode(text);
+    if (current && isCode !== (current.isCode ?? false)) flush();
+
+    const start = isCode ? undefined : parseStart(text, indent, section);
     // The first line of an HTML paragraph starts a new one, like after a blank line.
     if (/^<p>/i.test(text) || COLUMN_GAP.test(text)) flush();
     if (start) {
@@ -147,21 +176,23 @@ export function splitIntoSegments(lines: readonly CommentLine[], section?: strin
     } else {
       flush();
       if (indent === 0) insideItem = false;
-      current = { text };
+      current = isCode ? { text, isCode } : { text };
+    }
+    // Only characters at the edges were removed, so the text still occurs in the line.
+    const added = start ? start.text : text;
+    const position = lines[index]?.text.lastIndexOf(added) ?? -1;
+    if (added && position !== -1) {
+      source.push({ line: index, start: position, end: position + added.length });
     }
     afterBlank = false;
-    if (isHeading || current.text.endsWith(':')) flush();
+    if (!isCode && (isHeading || current.text.endsWith(':'))) flush();
   }
   flush();
   return segments;
 }
 
 /** Recognizes list items and documentation tags at the start of a line. */
-function parseStart(
-  text: string,
-  indent: number,
-  section: string | undefined,
-): { text: string; label?: string; bullet?: string } | undefined {
+function parseStart(text: string, indent: number, section: string | undefined): Draft | undefined {
   const numpy = section === undefined ? null : NUMPY_ENTRY.exec(text);
   if (numpy?.[1] && numpy[2]) {
     return NUMPY_DESCRIPTIONS.test(section ?? '')
