@@ -10,7 +10,7 @@ import { TranslationError } from '../translation/errors';
 import { Translator, type Translation } from '../translation/translator';
 import type { CommentFinder } from './commentFinder';
 import { COMMANDS } from './commandIds';
-import { joinBlocks, parseDocumentation, toBlocks, type Block } from './documentation';
+import { joinBlocks, limitLength, parseDocumentation, toBlocks, type Block } from './documentation';
 import {
   escapeMarkdown,
   inlineCode,
@@ -20,9 +20,6 @@ import {
 } from './markdown';
 import { describeFailure } from './messages';
 import { OtherHoverReader } from './otherHovers';
-
-/** Characters of one hover that are translated at most. The rest is cut. */
-const MAX_CHARACTERS = 5_000;
 
 /** Text under the mouse pointer. */
 interface HoverTarget {
@@ -237,16 +234,6 @@ async function selectionAt(
   if (!range) return undefined;
   const lines = await readSelection(document.getText(range));
   return { range, blocks: toBlocks(splitIntoSegments(lines)) };
-}
-
-/** Drops the end of a text that is too long. At least one block is always kept. */
-function limitLength(blocks: readonly Block[]): { blocks: readonly Block[]; isCut: boolean } {
-  let characters = 0;
-  const cut = blocks.findIndex(({ segments }, index) => {
-    characters += segments.reduce((sum, { text }) => sum + text.length, 0);
-    return index > 0 && characters > MAX_CHARACTERS;
-  });
-  return cut === -1 ? { blocks, isCut: false } : { blocks: blocks.slice(0, cut), isCut: true };
 }
 
 /** Creates a hover whose links may run the commands of this extension, and no others. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { describeOriginal, hasTranslatableText, protect } from '../../src/protection/protect';
-import { joinBlocks, parseDocumentation } from '../../src/ui/documentation';
+import { joinBlocks, limitLength, parseDocumentation, toBlocks } from '../../src/ui/documentation';
 import { renderSegment } from '../../src/ui/markdown';
 
 /** Renders a hover, with «» around everything that would be sent to a service. */
@@ -129,5 +129,21 @@ describe('parseDocumentation', () => {
     expect(render('````md\n```\n[x](command:evil)\n```\n````')).toBe(
       '````md\n```\n[x](command:evil)\n```\n````',
     );
+  });
+});
+
+describe('limitLength', () => {
+  /** Creates one block per length. */
+  const blocksOf = (...lengths: number[]): ReturnType<typeof toBlocks> =>
+    toBlocks(lengths.map((length) => ({ text: 'a'.repeat(length) })));
+
+  it.each([
+    [[2000, 3000], 2, false],
+    [[2000, 3000, 1], 2, true],
+    [[5001, 10], 0, true],
+  ])('cuts blocks with %j characters', (lengths, count, isCut) => {
+    const result = limitLength(blocksOf(...lengths));
+    expect(result.blocks).toHaveLength(count);
+    expect(result.isCut).toBe(isCut);
   });
 });

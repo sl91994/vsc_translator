@@ -22,6 +22,9 @@ interface InlineText {
   readonly links: Links;
 }
 
+/** Characters of one hover that are translated at most. The rest is cut. */
+const MAX_CHARACTERS = 5_000;
+
 /** Facts such as `size = 8`, which rust-analyzer shows above the description. */
 const FACTS = /^(?:[\w ]{1,20} = \S|(?:no|needs) Drop$)/;
 
@@ -46,6 +49,19 @@ export function parseDocumentation(markdown: string): Block[] {
     if (error instanceof RangeError) return [];
     throw error;
   }
+}
+
+/** Drops the blocks from the point where the texts to translate get too long. */
+export function limitLength(blocks: readonly Block[]): {
+  readonly blocks: readonly Block[];
+  readonly isCut: boolean;
+} {
+  let characters = 0;
+  const cut = blocks.findIndex(({ segments }) => {
+    characters += segments.reduce((sum, { text }) => sum + text.length, 0);
+    return characters > MAX_CHARACTERS;
+  });
+  return cut === -1 ? { blocks, isCut: false } : { blocks: blocks.slice(0, cut), isCut: true };
 }
 
 /** Joins the Markdown of blocks. */
