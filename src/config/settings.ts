@@ -20,6 +20,8 @@ export interface DocumentSettings {
   readonly enabled: boolean;
   /** Whether descriptions from other extensions are translated as well. */
   readonly documentation: boolean;
+  /** Whether errors and warnings are translated as well. */
+  readonly diagnostics: boolean;
   readonly displayMode: DisplayMode;
   readonly targetLanguage: string;
   readonly glossary: Glossary;
@@ -42,6 +44,7 @@ export function readDocumentSettings(document?: vscode.TextDocument): DocumentSe
   return {
     enabled: config.get('enabled', true),
     documentation: config.get('documentation', true),
+    diagnostics: config.get('diagnostics', true),
     displayMode: config.get<DisplayMode>('displayMode', 'hover'),
     targetLanguage: resolveTargetLanguage(
       config.get('targetLanguage', 'auto'),

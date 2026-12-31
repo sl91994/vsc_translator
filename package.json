@@ -125,6 +125,12 @@
           "scope": "resource",
           "description": "%config.documentation%"
         },
+        "vscTranslator.diagnostics": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "%config.diagnostics%"
+        },
         "vscTranslator.targetLanguage": {
           "type": "string",
           "default": "auto",

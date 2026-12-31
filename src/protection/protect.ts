@@ -1,7 +1,13 @@
-import { TERM_PATTERNS, type TermKind } from './patterns';
+import { QUOTED_CODE, TERM_PATTERNS, UNQUOTED_NAMES, type TermKind } from './patterns';
 
 /** Fixed translations by source term. `null` keeps the term as it is. */
 export type Glossary = Readonly<Record<string, string | null>>;
+
+/** Marks a text as the message of a compiler or similar tool, which contains pieces of code. */
+export interface MessageContext {
+  /** Names in the code that the message is about. Tools often do not mark them. */
+  readonly names: readonly string[];
+}
 
 /** Piece of text prepared for a provider. */
 export type SourcePart =
@@ -36,8 +42,17 @@ export interface RestoredText {
  */
 const SPACE_AFTER_WIDE = /(?<=[、。，．！？：；（）「」『』【】])[ \t]+/g;
 
-/** Kinds of terms that are replaced before sending, and the names used instead. */
-const REPLACEMENTS: Partial<Record<TermKind, string>> = { secret: 'HIDDEN', url: 'URL' };
+/** Names that are sent instead of terms, by the kind of the term. */
+type Replacements = Partial<Record<TermKind, string>>;
+
+/** Kinds of terms that are always replaced before sending. */
+const REPLACEMENTS: Replacements = { secret: 'HIDDEN', url: 'URL' };
+
+/**
+ * In messages, code is replaced as well. It does not leave the machine then, and the same
+ * problem with other names is found in the cache.
+ */
+const MESSAGE_REPLACEMENTS: Replacements = { ...REPLACEMENTS, code: 'CODE' };
 
 /** Match of a protected term in the original text. */
 interface Match {
@@ -47,8 +62,17 @@ interface Match {
   readonly display?: string | undefined;
 }
 
-/** Splits text into translatable parts and terms that must survive the translation. */
-export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
+/**
+ * Splits text into translatable parts and terms that must survive the translation.
+ *
+ * @param message Has to be given if the text is a message of a compiler or similar tool.
+ */
+export function protect(
+  text: string,
+  glossary: Glossary = {},
+  message?: MessageContext,
+): SourcePart[] {
+  const replacements = message ? MESSAGE_REPLACEMENTS : REPLACEMENTS;
   const matches: Match[] = [];
   const add = (match: Match): void => {
     const overlaps = matches.some((other) => match.start < other.end && other.start < match.end);
@@ -58,6 +82,10 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
   for (const { kind, pattern } of TERM_PATTERNS) {
     if (!REPLACEMENTS[kind]) continue;
     for (const [start, end] of findAll(text, pattern)) add({ start, end, kind });
+  }
+  const quoted = message ? findAll(text, QUOTED_CODE) : [];
+  for (const [start, end] of quoted) {
+    add({ start, end, kind: 'code', display: withBackticks(text.slice(start, end)) });
   }
   // The user's own terms take precedence over everything but hidden terms. Longer ones come
   // first, so that "race condition" wins over "race".
@@ -69,6 +97,17 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
       add({ start, end, kind: 'text', display: translation ?? undefined });
     }
   }
+  if (message) {
+    // A tool that uses quotes does so for all names, so other words are ordinary ones.
+    const names = quoted.length === 0 ? message.names.filter(Boolean).map(escapeRegExp) : [];
+    const patterns = [...UNQUOTED_NAMES];
+    if (names.length > 0) {
+      patterns.push(new RegExp(`(?<![\\w$])(?:${names.join('|')})(?:\\{\\})?(?![\\w$])`, 'g'));
+    }
+    for (const pattern of patterns) {
+      for (const [start, end] of findAll(text, pattern)) add({ start, end, kind: 'code' });
+    }
+  }
   for (const { kind, pattern } of TERM_PATTERNS) {
     if (REPLACEMENTS[kind]) continue;
     for (const [start, end] of findAll(text, pattern)) add({ start, end, kind });
@@ -76,16 +115,20 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
 
   matches.sort((a, b) => a.start - b.start);
   const parts: SourcePart[] = [];
+  /** Names that are sent instead of terms. The same term always gets the same name. */
+  const sentNames = new Map<string, string>();
   let position = 0;
-  let hiddenCount = 0;
   for (const { start, end, kind, display } of matches) {
     if (start > position) parts.push({ type: 'text', value: text.slice(position, start) });
     const original = text.slice(start, end);
-    const replacement = REPLACEMENTS[kind];
+    const replacement = replacements[kind];
+    if (replacement && !sentNames.has(original)) {
+      sentNames.set(original, `${replacement}${sentNames.size + 1}`);
+    }
     parts.push({
       type: 'term',
       term: {
-        sent: replacement ? `${replacement}${++hiddenCount}` : original,
+        sent: sentNames.get(original) ?? original,
         display: display ?? original,
         isCode: kind === 'code' || kind === 'url',
       },
@@ -97,8 +140,8 @@ export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
 }
 
 /** Splits text that is shown without a translation, so that its terms still look like code. */
-export function describeOriginal(text: string): RichPart[] {
-  return protect(text).map((part) =>
+export function describeOriginal(text: string, message?: MessageContext): RichPart[] {
+  return protect(text, {}, message).map((part) =>
     part.type === 'text'
       ? { value: part.value, isCode: false }
       : { value: part.term.display, isCode: part.term.isCode },
@@ -155,6 +198,12 @@ function findUnmarked(part: AnswerPart, terms: readonly string[]): AnswerPart[] 
   return part.value
     .split(new RegExp(`(?<![A-Za-z0-9_])(${pattern})(?![A-Za-z0-9_])`))
     .map((value, index): AnswerPart => ({ type: index % 2 === 1 ? 'term' : 'text', value }));
+}
+
+/** Replaces the quotes around code by backticks, unless the code contains some itself. */
+function withBackticks(quoted: string): string {
+  const code = quoted.slice(1, -1);
+  return code.includes('`') ? code : `\`${code}\``;
 }
 
 /** Returns the ranges matched by a pattern, or by its first group if there is one. */

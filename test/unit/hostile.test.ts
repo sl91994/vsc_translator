@@ -3,6 +3,7 @@ import { protect } from '../../src/protection/protect';
 import { splitIntoSegments } from '../../src/segmentation/segment';
 import { parseDocumentation } from '../../src/ui/documentation';
 import { inlineCode, renderSegment } from '../../src/ui/markdown';
+import { toProblemBlock } from '../../src/ui/problem';
 
 /**
  * Comments come from repositories that the user may not trust. None of them may freeze the
@@ -39,6 +40,30 @@ describe('repetitive comments', () => {
       renderSegment({ segment, parts });
     }
     inlineCode(text);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it.each([
+    "'",
+    " '",
+    ' "',
+    '‘',
+    '“',
+    ': a',
+    ': a, ',
+    'a, ',
+    'a A ',
+    '(',
+    'a (',
+    'a.b',
+    '| ',
+    '^ ',
+  ])('are processed quickly in messages: "%s"', (seed) => {
+    const message = `${seed.repeat(5000 / seed.length)}!`;
+    const start = performance.now();
+    for (const { text } of toProblemBlock({ message, related: [] })?.segments ?? []) {
+      protect(text, {}, { names: ['a', 'A'] });
+    }
     expect(performance.now() - start).toBeLessThan(500);
   });
 

@@ -25,8 +25,11 @@ interface InlineText {
 /** Characters of one hover that are translated at most. The rest is cut. */
 const MAX_CHARACTERS = 5_000;
 
-/** Facts such as `size = 8`, which rust-analyzer shows above the description. */
-const FACTS = /^(?:[\w ]{1,20} = \S|(?:no|needs) Drop$)/;
+/**
+ * Facts such as `size = 8`, which rust-analyzer shows above the description. For a string in the
+ * code, this is its value, which must not be sent.
+ */
+const FACTS = /^(?:[\w ]{1,20} = \S|(?:no|needs) Drop$|value of literal\b)/;
 
 /** Link labels that name code, such as `File` or `os.File`, but not a word such as "here". */
 const CODE_LABEL = /^(?=.*[^a-z])[^\s`]+$/;

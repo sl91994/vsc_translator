@@ -80,6 +80,25 @@ const TEXT: readonly RegExp[] = [
   /\b(?:v\d+(?:\.\d+)*|\d+(?:\.\d+){2,})(?:-[\w.]+)?\b/g,
 ];
 
+/**
+ * Quoted code in the messages of compilers and linters. Apostrophes as in "can't" are not
+ * quotes. Backticks are matched here as well, so that a quote inside of them is left alone.
+ */
+export const QUOTED_CODE =
+  /`[^`\n]+`|(?<![\p{L}\d_])'[^'\n]+'(?![\p{L}\d_])|(?<![\p{L}\d_])"[^"\n]+"(?![\p{L}\d_])|‘[^’\n]+’|“[^”\n]+”/gu;
+
+/** Names in messages that stand there without quotes, which Go in particular does. */
+export const UNQUOTED_NAMES: readonly RegExp[] = [
+  // Names after a colon at the end, as in "undefined: count" and "missing properties: id, name".
+  /(?<=:\s)[\w$.[\]]+(?:, [\w$.[\]]+)*(?=$|,? and \d+ more\b)/g,
+  // Members of short names, as in "s.Missing undefined".
+  /(?<![\w$.])[\w$]+(?:\.[A-Za-z_$][\w$]+)+(?![\w$])/g,
+  // References as in "expected i32, found &'static str".
+  /(?<![\w&])&(?:'\w+ )?(?:mut )?[\w$:<>[\]]+/g,
+  // Capitalized words within a sentence, as in "missing method Area".
+  /(?<=(?:^|[\s(])\p{Ll}[\p{Ll}\d]*,?\s\(?)\p{Lu}[\w$]*(?:\{\})?(?![\w$])/gu,
+];
+
 /** All patterns. When matches overlap, the earlier pattern wins. */
 export const TERM_PATTERNS: readonly TermPattern[] = [
   { kind: 'url', pattern: URL },

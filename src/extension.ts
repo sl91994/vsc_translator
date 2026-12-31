@@ -6,9 +6,12 @@ import { describeError, Session } from './config/session';
 import type { Fetch } from './providers/types';
 import { registerCommands } from './ui/commands';
 import { CommentFinder } from './ui/commentFinder';
+import { DiagnosticHoverProvider } from './ui/diagnosticHover';
+import { HoverWriter } from './ui/hoverContent';
 import { TranslationHoverProvider } from './ui/hoverProvider';
 import { promptOnFirstRun } from './ui/setup';
 import { InlineDisplay } from './ui/inlineDisplay';
+import { OtherHoverReader } from './ui/otherHovers';
 import { StatusBar } from './ui/statusBar';
 
 /** Name shown in the Output panel. */
@@ -57,7 +60,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
   const finder = new CommentFinder(context.asAbsolutePath(join('dist', 'onig.wasm')), log);
   const selector = DOCUMENT_SCHEMES.map((scheme) => ({ scheme }));
   const display = new InlineDisplay(selector, session, cache, finder);
-  const hovers = new TranslationHoverProvider(selector, session, cache, finder, display, log);
+  const otherHovers = new OtherHoverReader();
+  const writer = new HoverWriter(session, log);
+  const diagnostics = new DiagnosticHoverProvider(session, cache, otherHovers, writer);
+  const hovers = new TranslationHoverProvider(
+    selector,
+    session,
+    cache,
+    finder,
+    display,
+    otherHovers,
+    diagnostics,
+    writer,
+  );
   hovers.register();
   const statusBar = new StatusBar(session, display);
 
@@ -68,7 +83,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     statusBar,
     hovers,
     display,
-    ...registerCommands(apiKeys, session, cache, hovers, display),
+    ...registerCommands(apiKeys, session, cache, writer, display),
   );
 
   await session.reload();
