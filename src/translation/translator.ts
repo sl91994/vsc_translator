@@ -2,11 +2,14 @@ import { createHash } from 'node:crypto';
 import type { TranslationCache } from '../cache/translationCache';
 import { decode, encode } from '../protection/markup';
 import {
+  describeOriginal,
   hasTranslatableText,
   protect,
   restore,
   type Glossary,
+  type MessageContext,
   type RestoredText,
+  type RichPart,
   type SourcePart,
 } from '../protection/protect';
 import { needsTranslation } from '../segmentation/language';
@@ -35,7 +38,19 @@ export class Translator {
     private readonly cache: Pick<TranslationCache, 'get'>,
     private readonly targetLanguage: string,
     private readonly glossary: Glossary,
+    /** Has to be given if the texts are messages of a compiler or similar tool. */
+    private readonly message?: MessageContext,
   ) {}
+
+  /** Returns a text without translating it, but with its terms marked. */
+  describe(text: string): RichPart[] {
+    return describeOriginal(text, this.message);
+  }
+
+  /** Tells whether a text is worth translating at all. */
+  isTranslatable(text: string): boolean {
+    return this.prepare(text) !== undefined;
+  }
 
   /**
    * Translates one paragraph. Returns undefined if there is nothing to translate, for example
@@ -71,9 +86,11 @@ export class Translator {
 
   /** Protects a paragraph and computes its key. Returns undefined if nothing is left to send. */
   private prepare(text: string): PreparedText | undefined {
-    if (!needsTranslation(text, this.targetLanguage)) return undefined;
-    const source = protect(text, this.glossary);
+    const source = protect(text, this.glossary, this.message);
     if (!hasTranslatableText(source)) return undefined;
+    // Code says nothing about the language, and messages often consist mostly of it.
+    const prose = source.map((part) => (part.type === 'text' ? part.value : ' ')).join('');
+    if (!needsTranslation(prose, this.targetLanguage)) return undefined;
 
     const { id, capabilities } = this.scheduler.provider;
     const encoded = encode(source, capabilities.markup);

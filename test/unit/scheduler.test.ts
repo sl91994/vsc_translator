@@ -298,6 +298,29 @@ describe('Translator', () => {
     expect(translate).toHaveBeenCalledTimes(1);
   });
 
+  it('finds the same problem with other names in the cache', async () => {
+    const { scheduler, cache, translate } = setUpTranslator();
+    const translator = new Translator(scheduler, cache, 'ja', {}, { names: [] });
+    translate.mockResolvedValue(['名前 <span class="notranslate">CODE1</span> がありません']);
+    const first = translator.translate("Cannot find name 'secretPlan'.", never);
+    await vi.runAllTimersAsync();
+    await first;
+    expect(JSON.stringify(translate.mock.calls)).not.toContain('secretPlan');
+    expect(await translator.translate("Cannot find name 'other'.", never)).toMatchObject({
+      fromCache: true,
+      parts: [{ value: '名前 ' }, { value: '`other`', isCode: true }, { value: ' がありません' }],
+    });
+    expect(translate).toHaveBeenCalledTimes(1);
+  });
+
+  it('judges the language of a message without its code', () => {
+    const { scheduler, cache } = setUpTranslator();
+    const translator = new Translator(scheduler, cache, 'ja', {}, { names: [] });
+    const type = 'dict[str, SomeVeryLongTypeName | AnotherVeryLongTypeName]';
+    expect(translator.isTranslatable(`型 "${type}" が不明です`)).toBe(false);
+    expect(translator.isTranslatable(`Type "${type}" is unknown`)).toBe(true);
+  });
+
   it.each(['既に日本語です', 'https://example.com', '12345'])(
     'does not send "%s"',
     async (text) => {
