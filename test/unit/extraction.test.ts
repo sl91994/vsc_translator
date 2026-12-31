@@ -81,6 +81,20 @@ describe('CommentIndex', () => {
     expect(await textsAt(index, 0, 10)).toEqual(['The number of open files.']);
   });
 
+  it('lists the comments in a range once', async () => {
+    const lines = ['/* One', 'two */ f(); /* three */ g(); // four', 'h();', '// five', '// six'];
+    const index = await indexFor('typescript', lines);
+    const starts = async (first: number, last: number): Promise<string[]> =>
+      (await index.blocksIn(first, last)).map(
+        ({ startLine, startColumn, endLine }) => `${startLine}:${startColumn}-${endLine}`,
+      );
+    expect(await starts(0, 4)).toEqual(['0:0-1', '1:12-1', '1:29-1', '3:0-4']);
+    // Comments that start above or end below are complete.
+    expect(await starts(1, 3)).toEqual(['0:0-1', '1:12-1', '1:29-1', '3:0-4']);
+    expect(await starts(2, 2)).toEqual([]);
+    expect(await starts(5, 9)).toEqual([]);
+  });
+
   it('analyzes again only from the edited line on', async () => {
     const lines = ['// one', 'a', 'b', '// two'];
     const analyzer = new MarkerAnalyzer(GENERIC_RULES);

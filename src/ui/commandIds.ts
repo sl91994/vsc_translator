@@ -2,6 +2,9 @@
 export const COMMANDS = {
   setup: 'vscTranslator.setup',
   toggle: 'vscTranslator.toggle',
+  selectDisplayMode: 'vscTranslator.selectDisplayMode',
+  toggleDisplay: 'vscTranslator.toggleDisplay',
+  reconnect: 'vscTranslator.reconnect',
   addTerm: 'vscTranslator.addGlossaryTerm',
   clearCache: 'vscTranslator.clearCache',
   removeApiKey: 'vscTranslator.removeApiKey',

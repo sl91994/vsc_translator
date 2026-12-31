@@ -1,11 +1,18 @@
 import * as vscode from 'vscode';
 import type { TranslationCache } from '../cache/translationCache';
+import { listModels } from '../providers/openai';
 import { findProvider } from '../providers/registry';
 import type { Credentials, Fetch, ProviderDefinition } from '../providers/types';
 import { Scheduler } from '../translation/scheduler';
 import { UsageTracker } from '../translation/usage';
 import type { ApiKeys } from './apiKeys';
 import { readServiceSettings, SECTION } from './settings';
+
+/** How long to wait for the list of models. */
+const LIST_TIMEOUT_MS = 5_000;
+
+/** How long to wait for the test translation. Local models may have to be loaded first. */
+const VERIFY_TIMEOUT_MS = 70_000;
 
 /** Characters sent this month and how many are allowed. */
 export interface Usage {
@@ -41,7 +48,7 @@ export class Session implements vscode.Disposable {
     ];
   }
 
-  /** Path to the service, or undefined while no API key is set. */
+  /** Path to the service, or undefined while no service is set up. */
   get scheduler(): Scheduler | undefined {
     return this.current?.scheduler;
   }
@@ -53,21 +60,32 @@ export class Session implements vscode.Disposable {
 
   /** Applies the current settings. Limits and queues are kept if the service did not change. */
   async reload(): Promise<void> {
-    const { region, monthlyCharLimit } = readServiceSettings();
+    const { region, baseUrl, model, monthlyCharLimit } = readServiceSettings();
     const { definition } = this;
-    const apiKey = definition && (await this.apiKeys.get(definition.id));
-    const fingerprint = JSON.stringify([definition?.id, apiKey, region, monthlyCharLimit]);
+    const apiKey = (definition && (await this.apiKeys.get(definition.id))) ?? '';
+    const credentials = { apiKey, region, baseUrl, model };
+    const isReady = definition?.isSelfHosted ? model !== '' : apiKey !== '';
+    const fingerprint = JSON.stringify([definition?.id, credentials, monthlyCharLimit]);
     if (fingerprint !== this.fingerprint) {
       this.fingerprint = fingerprint;
       this.current =
-        definition && apiKey
-          ? this.connect(definition, { apiKey, region }, monthlyCharLimit)
-          : undefined;
+        definition && isReady ? this.connect(definition, credentials, monthlyCharLimit) : undefined;
       this.log.info(
         this.current ? `Using ${definition?.id ?? ''}.` : 'No translation service is set up.',
       );
     }
     this.changed.fire();
+  }
+
+  /** Starts over after failures, for example when a local service was started in the meantime. */
+  async reconnect(): Promise<void> {
+    this.fingerprint = '';
+    await this.reload();
+  }
+
+  /** Returns the models that a service offers, or an empty list if it does not tell. */
+  async listModels(credentials: Omit<Credentials, 'model'>): Promise<string[]> {
+    return listModels(credentials, this.fetch, AbortSignal.timeout(LIST_TIMEOUT_MS));
   }
 
   /** Sends a short text to check credentials. Fails with a `TranslationError`. */
@@ -78,7 +96,7 @@ export class Session implements vscode.Disposable {
   ): Promise<string> {
     const { scheduler } = this.connect(definition, credentials, undefined);
     const text = targetLanguage === 'en' ? 'Bonjour le monde' : 'Hello, world!';
-    return scheduler.submit('verify', text, targetLanguage, AbortSignal.timeout(20_000));
+    return scheduler.submit('verify', text, targetLanguage, AbortSignal.timeout(VERIFY_TIMEOUT_MS));
   }
 
   /** Returns the usage of the selected service. */

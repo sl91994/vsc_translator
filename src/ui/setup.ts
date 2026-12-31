@@ -3,8 +3,9 @@ import type { ApiKeys } from '../config/apiKeys';
 import type { Session } from '../config/session';
 import { readDocumentSettings, readServiceSettings, updateSetting } from '../config/settings';
 import { PROVIDERS } from '../providers/registry';
-import type { ProviderDefinition } from '../providers/types';
+import type { Credentials, ProviderDefinition } from '../providers/types';
 import { TARGET_LANGUAGES } from '../translation/languages';
+import { COMMANDS } from './commandIds';
 import { describeFailure } from './messages';
 
 /** Remembers that the user was asked once, so that the question is never repeated. */
@@ -20,7 +21,9 @@ export async function promptOnFirstRun(
   await context.globalState.update(PROMPTED_KEY, true);
   const start = vscode.l10n.t('Set up');
   const choice = await vscode.window.showInformationMessage(
-    vscode.l10n.t('Translate comments by pointing at them. This needs a free API key.'),
+    vscode.l10n.t(
+      'Translate comments by pointing at them. This needs a free API key or a local model.',
+    ),
     start,
     vscode.l10n.t('Later'),
   );
@@ -32,12 +35,11 @@ export async function runSetup(apiKeys: ApiKeys, session: Session): Promise<void
   const targetLanguage = await pickLanguage();
   if (!targetLanguage) return;
   const definition = await pickProvider();
-  if (!definition || !(await confirmSending(definition))) return;
-
-  const region = definition.needsRegion ? await askRegion() : '';
-  if (region === undefined) return;
-  const apiKey = await askApiKey(definition);
-  if (!apiKey) return;
+  if (!definition) return;
+  const credentials = definition.isSelfHosted
+    ? await askForServer(definition, session)
+    : await askForKey(definition);
+  if (!credentials) return;
 
   try {
     const sample = await vscode.window.withProgress(
@@ -45,21 +47,62 @@ export async function runSetup(apiKeys: ApiKeys, session: Session): Promise<void
         location: vscode.ProgressLocation.Notification,
         title: vscode.l10n.t('Testing the connection to {0}…', definition.label),
       },
-      () => session.verify(definition, { apiKey, region }, targetLanguage),
+      () => session.verify(definition, credentials, targetLanguage),
     );
     await updateSetting('targetLanguage', targetLanguage);
     await updateSetting('provider', definition.id);
-    if (definition.needsRegion) await updateSetting('azure.region', region);
-    await apiKeys.set(definition.id, apiKey);
+    if (definition.needsRegion) await updateSetting('azure.region', credentials.region);
+    if (definition.isSelfHosted) {
+      await updateSetting('openai.baseUrl', credentials.baseUrl);
+      await updateSetting('openai.model', credentials.model);
+    }
+    if (credentials.apiKey) await apiKeys.set(definition.id, credentials.apiKey);
+    else await apiKeys.delete(definition.id);
     await session.reload();
-    void vscode.window.showInformationMessage(
-      vscode.l10n.t('Translation is ready: {0}', `Hello, world! → ${sample}`),
-    );
+    void offerDisplayMode(sample);
   } catch (error) {
     const retry = vscode.l10n.t('Try again');
     const choice = await vscode.window.showErrorMessage(describeFailure(error), retry);
     if (choice === retry) await runSetup(apiKeys, session);
   }
+}
+
+/** Reports success, and points out that translations can also be shown all the time. */
+async function offerDisplayMode(sample: string): Promise<void> {
+  const change = vscode.l10n.t('Change where translations appear');
+  const choice = await vscode.window.showInformationMessage(
+    vscode.l10n.t('Translation is ready: {0}', `Hello, world! → ${sample}`),
+    change,
+  );
+  if (choice === change) await vscode.commands.executeCommand(COMMANDS.selectDisplayMode);
+}
+
+/** Asks for the credentials of a service on the internet. */
+async function askForKey(definition: ProviderDefinition): Promise<Credentials | undefined> {
+  const proceed = vscode.l10n.t('Enter API key');
+  const help = vscode.l10n.t('How to get an API key');
+  if (!(await confirmSending(definition, definition.label, proceed, help))) return undefined;
+  const region = definition.needsRegion ? await askRegion() : '';
+  if (region === undefined) return undefined;
+  const apiKey = await askApiKey(definition.label);
+  return apiKey ? { apiKey, region, baseUrl: '', model: '' } : undefined;
+}
+
+/** Asks for a service that the user runs or chooses, for example Ollama. */
+async function askForServer(
+  definition: ProviderDefinition,
+  session: Session,
+): Promise<Credentials | undefined> {
+  const baseUrl = await askBaseUrl();
+  if (!baseUrl) return undefined;
+  const { host } = new URL(baseUrl);
+  const proceed = vscode.l10n.t('Continue');
+  const help = vscode.l10n.t('How to set up Ollama');
+  if (!(await confirmSending(definition, host, proceed, help))) return undefined;
+  const apiKey = await askApiKey(host, vscode.l10n.t('Leave empty if the service needs none.'));
+  if (apiKey === undefined) return undefined;
+  const model = await askModel(await session.listModels({ apiKey, region: '', baseUrl }));
+  return model ? { apiKey, region: '', baseUrl, model } : undefined;
 }
 
 /** Asks for the target language, with the current one first. */
@@ -83,6 +126,9 @@ async function pickProvider(): Promise<ProviderDefinition | undefined> {
     deepl: vscode.l10n.t(
       'Free for 500,000 characters per month. The free plan may use texts for training.',
     ),
+    openai: vscode.l10n.t(
+      'Runs on your own computer with Ollama and similar programs. Free and unlimited, but slower.',
+    ),
   };
   const choice = await vscode.window.showQuickPick(
     PROVIDERS.map((definition) => ({
@@ -96,21 +142,24 @@ async function pickProvider(): Promise<ProviderDefinition | undefined> {
 }
 
 /** Explains what is sent and asks for consent. */
-async function confirmSending({ label, signUpUrl }: ProviderDefinition): Promise<boolean> {
-  const proceed = vscode.l10n.t('Enter API key');
-  const signUp = vscode.l10n.t('How to get an API key');
+async function confirmSending(
+  { signUpUrl }: ProviderDefinition,
+  destination: string,
+  proceed: string,
+  help: string,
+): Promise<boolean> {
   const choice = await vscode.window.showInformationMessage(
-    vscode.l10n.t('Texts are sent to {0}', label),
+    vscode.l10n.t('Texts are sent to {0}', destination),
     {
       modal: true,
       detail: vscode.l10n.t(
-        'Comments and descriptions of code that you point at, and text that you select, are sent to this service. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.',
+        'Comments and descriptions of code that you point at, and text that you select, are sent to this service. If translations are shown directly in the editor, all comments on the screen are sent. Other code is not sent. Passwords and keys inside these texts are hidden before sending, but not every kind can be recognized. Please check that this is allowed for your project.',
       ),
     },
     proceed,
-    signUp,
+    help,
   );
-  if (choice === signUp) await vscode.env.openExternal(vscode.Uri.parse(signUpUrl));
+  if (choice === help) await vscode.env.openExternal(vscode.Uri.parse(signUpUrl));
   return choice === proceed;
 }
 
@@ -128,11 +177,43 @@ async function askRegion(): Promise<string | undefined> {
   return value?.toLowerCase().replaceAll(' ', '');
 }
 
+/** Asks for the address of a service. */
+async function askBaseUrl(): Promise<string | undefined> {
+  const value = await vscode.window.showInputBox({
+    title: vscode.l10n.t('Address of the service'),
+    prompt: vscode.l10n.t(
+      'The part before "/chat/completions". The default is Ollama on this computer.',
+    ),
+    value: readServiceSettings().baseUrl,
+    ignoreFocusOut: true,
+    validateInput: (input) =>
+      /^https?:\/\//i.test(input.trim()) && URL.canParse(input.trim())
+        ? undefined
+        : vscode.l10n.t('Please enter an address that starts with http:// or https://.'),
+  });
+  return value?.trim();
+}
+
+/** Asks for the model, offering those that the service knows. */
+async function askModel(models: readonly string[]): Promise<string | undefined> {
+  const title = vscode.l10n.t('Model used for translating');
+  if (models.length > 0) {
+    return vscode.window.showQuickPick(models, { title, ignoreFocusOut: true });
+  }
+  const value = await vscode.window.showInputBox({
+    title,
+    prompt: vscode.l10n.t('The service did not list its models. Please enter the name.'),
+    value: readServiceSettings().model,
+    ignoreFocusOut: true,
+  });
+  return value?.trim();
+}
+
 /** Asks for the API key without showing it. */
-async function askApiKey({ label }: ProviderDefinition): Promise<string | undefined> {
+async function askApiKey(label: string, hint = ''): Promise<string | undefined> {
   const value = await vscode.window.showInputBox({
     title: vscode.l10n.t('API key of {0}', label),
-    prompt: vscode.l10n.t('Stored in the secret storage of VS Code, not in the settings.'),
+    prompt: `${vscode.l10n.t('Stored in the secret storage of VS Code, not in the settings.')} ${hint}`,
     password: true,
     ignoreFocusOut: true,
   });

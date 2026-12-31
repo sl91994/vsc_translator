@@ -10,6 +10,7 @@ import { TranslationError } from '../translation/errors';
 import { Translator, type Translation } from '../translation/translator';
 import type { CommentFinder } from './commentFinder';
 import { COMMANDS } from './commandIds';
+import type { InlineDisplay } from './inlineDisplay';
 import { joinBlocks, limitLength, parseDocumentation, toBlocks, type Block } from './documentation';
 import {
   escapeMarkdown,
@@ -53,6 +54,7 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
     private readonly session: Session,
     private readonly cache: TranslationCache,
     private readonly finder: CommentFinder,
+    private readonly display: Pick<InlineDisplay, 'hidesOriginal'>,
     private readonly log: vscode.LogOutputChannel,
   ) {}
 
@@ -126,7 +128,12 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
       );
       if (controller.signal.aborted) return undefined;
       const content = this.render(results, isCut);
-      return content === undefined ? undefined : createHover(content, target.range);
+      if (content === undefined) return undefined;
+      // The translation is visible already, so the original is what the user looks for.
+      const original = this.display.hidesOriginal(document, position)
+        ? `${renderOriginal(blocks)}\n\n---\n\n`
+        : '';
+      return createHover(original + content, target.range);
     } finally {
       subscription.dispose();
     }
@@ -234,6 +241,20 @@ async function selectionAt(
   if (!range) return undefined;
   const lines = await readSelection(document.getText(range));
   return { range, blocks: toBlocks(splitIntoSegments(lines)) };
+}
+
+/** Renders blocks without translating them. */
+function renderOriginal(blocks: readonly Block[]): string {
+  return joinBlocks(
+    blocks.map((block) => [
+      block,
+      block.layout(
+        block.segments.map((segment) =>
+          renderSegment({ segment, parts: describeOriginal(segment.text) }, block.links),
+        ),
+      ),
+    ]),
+  );
 }
 
 /** Creates a hover whose links may run the commands of this extension, and no others. */

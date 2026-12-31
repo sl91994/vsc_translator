@@ -19,6 +19,7 @@ export const azure: ProviderDefinition = {
   id: 'azure',
   label: 'Azure Translator',
   needsRegion: true,
+  isSelfHosted: false,
   signUpUrl: 'https://learn.microsoft.com/azure/ai-services/translator/create-translator-resource',
 
   create: ({ apiKey, region }, fetch) => ({

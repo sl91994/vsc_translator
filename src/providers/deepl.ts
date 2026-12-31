@@ -16,6 +16,7 @@ export const deepl: ProviderDefinition = {
   id: 'deepl',
   label: 'DeepL',
   needsRegion: false,
+  isSelfHosted: false,
   signUpUrl: 'https://developers.deepl.com/docs/getting-started/quickstart',
 
   create: ({ apiKey }, fetch) => ({

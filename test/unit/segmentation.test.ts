@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import type { CommentLine } from '../../src/extraction/types';
+import { isCommentedOutCode, isLicense } from '../../src/segmentation/exclusions';
 import { needsTranslation } from '../../src/segmentation/language';
-import { splitIntoSegments } from '../../src/segmentation/segment';
+import { splitIntoSegments, type Segment } from '../../src/segmentation/segment';
+
+/** Turns text into the lines of a block comment. */
+function toLines(text: string): CommentLine[] {
+  return text.split('\n').map((line, index) => ({ text: line, continuation: index > 0 }));
+}
 
 /** Splits text as if it were the inside of a block comment. */
-function split(text: string): ReturnType<typeof splitIntoSegments> {
-  return splitIntoSegments(
-    text.split('\n').map((line, index) => ({ text: line, continuation: index > 0 })),
-  );
+function split(comment: string): Omit<Segment, 'source'>[] {
+  return splitIntoSegments(toLines(comment)).map(({ text, label, bullet }) => ({
+    text,
+    label,
+    bullet,
+  }));
 }
 
 describe('splitIntoSegments', () => {
@@ -157,5 +166,106 @@ describe('needsTranslation', () => {
     ['Acquire the lock.', 'fr', true],
   ])('%s → %s: %s', (text, target, expected) => {
     expect(needsTranslation(text, target)).toBe(expected);
+  });
+});
+
+describe('source of a segment', () => {
+  /** Returns the parts of the original text that each segment covers. */
+  function covered(text: string): string[][] {
+    const lines = toLines(text);
+    return splitIntoSegments(lines).map(({ source = [] }) =>
+      source.map(({ line, start, end }) => lines[line]?.text.slice(start, end) ?? ''),
+    );
+  }
+
+  it('covers the text, but neither markers nor labels', () => {
+    expect(covered('First line\n * continues.\n *\n * @param {a} b - The b\n *   value.')).toEqual([
+      ['First line', 'continues.'],
+      ['The b', 'value.'],
+    ]);
+    expect(covered('- One\n- Two <b>x</b>\n1. a a')).toEqual([['One'], ['Two <b>x</b>'], ['a a']]);
+    expect(covered('<summary>Closes it.</summary>\n\n==== Title ====')).toEqual([
+      ['Closes it.'],
+      ['Title'],
+    ]);
+  });
+});
+
+describe('code that was turned off', () => {
+  /** Returns the paragraphs, with `#` in front of those that are code. */
+  const read = (comment: string): string[] =>
+    splitIntoSegments(toLines(comment)).map(({ text, isCode }) => (isCode ? `# ${text}` : text));
+
+  it('is kept apart from the text around it', () => {
+    expect(
+      read('Opens it\nfor now.\nif (a) {\n  return 1\n}\nThen it closes the file again.'),
+    ).toEqual(['Opens it for now.', '# if (a) { return 1', 'Then it closes the file again.']);
+  });
+
+  it('does not break up a sentence', () => {
+    expect(read('Afterwards call\nfoo(bar)\nto close it.')).toEqual([
+      'Afterwards call foo(bar) to close it.',
+    ]);
+  });
+});
+
+describe('isCommentedOutCode', () => {
+  it.each([
+    'const x = 1;',
+    'foo.bar(baz);',
+    'foo(bar)',
+    'if (a && b) {',
+    '} else {',
+    'x += 1',
+    'return value;',
+    'import os',
+    "import { a } from 'b';",
+    'use std::fmt;',
+    '#include <stdio.h>',
+    'def run(self):',
+    'for x in range(3):',
+    'let mut x = Vec::new();',
+    'std::mem::swap(a, b);',
+    '<div class="a">text</div>',
+    'items[0] = null',
+    'while step == 0 { step = step + 1; }',
+    'fn a() {}',
+    'int count = 0;',
+    'public static void main(String[] args) {',
+    "throw new Error('it did not work');",
+  ])('recognizes "%s"', (text) => {
+    expect(isCommentedOutCode(text)).toBe(true);
+  });
+
+  it.each([
+    'Returns the value.',
+    'Call foo() before bar (see below).',
+    'If the lock is held, wait for it.',
+    'For each item in the list:',
+    'Use the default; it is faster.',
+    'Import the module first.',
+    'This is equal to x = 1 in most cases.',
+    'Note: the size (in bytes) must match.',
+    'Set `x = 1` here',
+    'Type of the node',
+    'While the queue is not empty, take the next (oldest) item:',
+    'let the caller decide',
+    'return the first match',
+    'Required for a > b.',
+    'A client for the service',
+    'Default: 10',
+    'See {@link Foo}',
+    'Replaces {name} and {value}',
+    'Use the default value (see below);',
+  ])('leaves the prose "%s" alone', (text) => {
+    expect(isCommentedOutCode(text)).toBe(false);
+  });
+});
+
+describe('isLicense', () => {
+  it('recognizes notices, but not mentions of a license', () => {
+    expect(isLicense(['Copyright 2020 The Authors.', 'More text.'])).toBe(true);
+    expect(isLicense(['SPDX-License-Identifier: MIT'])).toBe(true);
+    expect(isLicense(['Checks the license of the user.'])).toBe(false);
   });
 });

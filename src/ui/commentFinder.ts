@@ -42,12 +42,16 @@ export class CommentFinder implements vscode.Disposable {
     document: vscode.TextDocument,
     position: vscode.Position,
   ): Promise<CommentBlock | undefined> {
-    let index = this.indexes.get(document);
-    if (!index) {
-      index = this.createIndex(document);
-      this.indexes.set(document, index);
-    }
-    return (await index).blockAt(position.line, position.character);
+    return (await this.indexOf(document)).blockAt(position.line, position.character);
+  }
+
+  /** Returns all comments that touch a range of lines. */
+  async blocksIn(
+    document: vscode.TextDocument,
+    firstLine: number,
+    lastLine: number,
+  ): Promise<CommentBlock[]> {
+    return (await this.indexOf(document)).blocksIn(firstLine, lastLine);
   }
 
   dispose(): void {
@@ -59,6 +63,16 @@ export class CommentFinder implements vscode.Disposable {
     this.registry = new GrammarRegistry(collectGrammars(), this.wasmPath);
     this.indexes = new WeakMap();
     this.loaded = new WeakMap();
+  }
+
+  /** Returns the index of a document, which is created on first use. */
+  private indexOf(document: vscode.TextDocument): Promise<CommentIndex> {
+    let index = this.indexes.get(document);
+    if (!index) {
+      index = this.createIndex(document);
+      this.indexes.set(document, index);
+    }
+    return index;
   }
 
   /** Creates the index of a document with the best analyzer for its language. */

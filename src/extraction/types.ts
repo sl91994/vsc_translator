@@ -46,5 +46,12 @@ export interface CommentBlock {
   readonly startColumn: number;
   readonly endLine: number;
   readonly endColumn: number;
-  readonly lines: readonly CommentLine[];
+  readonly lines: readonly BlockLine[];
+}
+
+/** One line of a comment together with its place in the document. */
+export interface BlockLine extends CommentLine {
+  readonly line: number;
+  /** Column at which the text without markers starts. */
+  readonly column: number;
 }

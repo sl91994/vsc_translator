@@ -16,10 +16,13 @@ export interface ProviderCapabilities {
   readonly maxCharsPerRequest: number;
   /** Free monthly allowance, or undefined when there is no quota. */
   readonly monthlyCharLimit?: number;
+  /** Time after which a request counts as failed, if the service needs longer than usual. */
+  readonly requestTimeoutMs?: number;
 }
 
 /** Adapter for a single translation backend. */
 export interface TranslationProvider {
+  /** Names the service and everything else that changes its answers. Part of the cache key. */
   readonly id: string;
   readonly capabilities: ProviderCapabilities;
   /**
@@ -37,6 +40,9 @@ export interface Credentials {
   readonly apiKey: string;
   /** Region of the resource. Only some services need it. */
   readonly region: string;
+  /** Address and model. Only services that the user runs or chooses need them. */
+  readonly baseUrl: string;
+  readonly model: string;
 }
 
 /** Entry in the list of available providers. */
@@ -44,6 +50,8 @@ export interface ProviderDefinition {
   readonly id: string;
   readonly label: string;
   readonly needsRegion: boolean;
+  /** Whether the user chooses the address and model. An API key is optional then. */
+  readonly isSelfHosted: boolean;
   /** Page that explains how to get an API key. */
   readonly signUpUrl: string;
   create(credentials: Credentials, fetch: Fetch): TranslationProvider;

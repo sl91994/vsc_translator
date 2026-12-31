@@ -2,10 +2,18 @@ import * as vscode from 'vscode';
 import type { TranslationCache } from '../cache/translationCache';
 import type { ApiKeys } from '../config/apiKeys';
 import type { Session } from '../config/session';
-import { SECTION, toggleEnabled, updateSetting } from '../config/settings';
+import {
+  readDocumentSettings,
+  SECTION,
+  setDisplayMode,
+  toggleEnabled,
+  updateSetting,
+  type DisplayMode,
+} from '../config/settings';
 import type { Glossary } from '../protection/protect';
 import { COMMANDS } from './commandIds';
 import type { TranslationHoverProvider } from './hoverProvider';
+import type { InlineDisplay } from './inlineDisplay';
 import { runSetup } from './setup';
 
 /** Registers all commands. */
@@ -14,10 +22,18 @@ export function registerCommands(
   session: Session,
   cache: TranslationCache,
   hovers: TranslationHoverProvider,
+  display: InlineDisplay,
 ): vscode.Disposable[] {
   const handlers: Record<keyof typeof COMMANDS, () => Promise<void>> = {
     setup: () => runSetup(apiKeys, session),
     toggle: toggleEnabled,
+    selectDisplayMode,
+    toggleDisplay: async () => {
+      // Without a mode there is nothing to switch, so let the user choose one.
+      if (readDocumentSettings().displayMode === 'hover') await selectDisplayMode();
+      else display.toggle();
+    },
+    reconnect: () => session.reconnect(),
     addTerm: addGlossaryTerm,
     clearCache: async () => {
       await cache.clear();
@@ -40,6 +56,37 @@ export function registerCommands(
   return Object.entries(handlers).map(([name, handler]) =>
     vscode.commands.registerCommand(COMMANDS[name as keyof typeof COMMANDS], handler),
   );
+}
+
+/** Asks where translations of comments should appear. */
+async function selectDisplayMode(): Promise<void> {
+  const { displayMode } = readDocumentSettings();
+  const automatic = vscode.l10n.t('Sends all comments on the screen automatically.');
+  const items: (vscode.QuickPickItem & { mode: DisplayMode })[] = [
+    {
+      mode: 'hover',
+      label: vscode.l10n.t('Hover only'),
+      detail: vscode.l10n.t('Shows a translation when you point at a comment.'),
+    },
+    {
+      mode: 'overlay',
+      label: vscode.l10n.t('In place of the comments'),
+      detail: `${vscode.l10n.t('Draws translations over the comments. Files are not changed.')} ${automatic}`,
+    },
+    {
+      mode: 'inline',
+      label: vscode.l10n.t('Next to the comments'),
+      detail: `${vscode.l10n.t('Adds translations at the end of the lines.')} ${automatic}`,
+    },
+  ];
+  const choice = await vscode.window.showQuickPick(
+    items.map((item) => ({
+      ...item,
+      description: item.mode === displayMode ? vscode.l10n.t('Current') : '',
+    })),
+    { title: vscode.l10n.t('Where should translations of comments appear?') },
+  );
+  if (choice) await setDisplayMode(choice.mode);
 }
 
 /** Asks for a term and its fixed translation. */
@@ -66,12 +113,25 @@ async function addGlossaryTerm(): Promise<void> {
 
 /** Shows the actions behind the status bar item. */
 async function showMenu(): Promise<void> {
-  const isEnabled = vscode.workspace.getConfiguration(SECTION).get('enabled', true);
+  const { enabled, displayMode } = readDocumentSettings();
   const choice = await vscode.window.showQuickPick([
     {
-      label: isEnabled ? vscode.l10n.t('Pause translation') : vscode.l10n.t('Resume translation'),
+      label: enabled ? vscode.l10n.t('Pause translation') : vscode.l10n.t('Resume translation'),
       command: COMMANDS.toggle,
     },
+    {
+      label: vscode.l10n.t('Change where translations appear'),
+      command: COMMANDS.selectDisplayMode,
+    },
+    ...(displayMode === 'hover'
+      ? []
+      : [
+          {
+            label: vscode.l10n.t('Switch between originals and translations'),
+            command: COMMANDS.toggleDisplay,
+          },
+        ]),
+    { label: vscode.l10n.t('Reconnect to the service'), command: COMMANDS.reconnect },
     { label: vscode.l10n.t('Change service, API key or language'), command: COMMANDS.setup },
     { label: vscode.l10n.t('Add a term to the glossary'), command: COMMANDS.addTerm },
     { label: vscode.l10n.t('Delete saved translations'), command: COMMANDS.clearCache },

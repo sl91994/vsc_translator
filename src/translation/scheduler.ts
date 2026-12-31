@@ -30,6 +30,12 @@ const MAX_RETRY_AFTER_MS = 10_000;
 /** How long a failed text is not sent again. */
 const FAILURE_MEMORY_MS = 60_000;
 
+/**
+ * Share of the monthly limit that texts may use up without the user pointing at them. The
+ * rest is kept for hovers.
+ */
+export const BACKGROUND_SHARE = 0.9;
+
 /** Failures that may go away by themselves. */
 const TEMPORARY_FAILURES = new Set(['rateLimited', 'network', 'server']);
 
@@ -44,6 +50,8 @@ interface Job {
   readonly reject: (error: unknown) => void;
   /** Callers that still want the answer. */
   waiting: number;
+  /** Whether the user did not ask for this text in particular. */
+  isBackground: boolean;
 }
 
 /**
@@ -79,23 +87,26 @@ export class Scheduler {
    *
    * @param key Identifies the text and everything that affects its translation.
    * @param signal Gives up waiting. The text is not sent if nobody else waits for it.
+   * @param isBackground Lets all other texts go first, and stops before the limit is reached.
    */
   async submit(
     key: string,
     text: string,
     targetLanguage: string,
     signal: AbortSignal,
+    isBackground = false,
   ): Promise<string> {
     signal.throwIfAborted();
     let job = this.jobs.get(key);
     if (!job) {
       const error = this.recentFailure(key) ?? this.breaker.check();
       if (error) throw error;
-      job = this.createJob(key, text, targetLanguage);
+      job = this.createJob(key, text, targetLanguage, isBackground);
       this.jobs.set(key, job);
       this.queue.push(job);
       this.schedule(BATCH_WINDOW_MS);
     }
+    job.isBackground &&= isBackground;
     return this.waitFor(job, signal);
   }
 
@@ -122,7 +133,7 @@ export class Scheduler {
   }
 
   /** Creates a job that nobody waits for yet. */
-  private createJob(key: string, text: string, targetLanguage: string): Job {
+  private createJob(key: string, text: string, targetLanguage: string, isBackground: boolean): Job {
     const { promise, resolve, reject } = Promise.withResolvers<string>();
     // Callers may all have given up, in which case nobody handles the failure.
     promise.catch(() => undefined);
@@ -135,6 +146,7 @@ export class Scheduler {
       resolve,
       reject,
       waiting: 0,
+      isBackground,
     };
   }
 
@@ -171,13 +183,16 @@ export class Scheduler {
     if (this.queue.length > 0) this.schedule(0);
   }
 
-  /** Selects the oldest jobs that fit into one request. */
+  /** Selects the oldest jobs that fit into one request. Background jobs go last. */
   private nextBatch(): Job[] {
     const { maxItemsPerRequest, maxCharsPerRequest } = this.provider.capabilities;
+    const first = this.queue.find((job) => !job.isBackground) ?? this.queue[0];
     const batch: Job[] = [];
     let characters = 0;
     for (const job of this.queue) {
-      if (job.targetLanguage !== this.queue[0]?.targetLanguage) continue;
+      if (job.targetLanguage !== first?.targetLanguage) continue;
+      // Kept apart, because different limits apply to them.
+      if (job.isBackground !== first.isBackground) continue;
       characters += job.characters;
       if (batch.length > 0 && characters > maxCharsPerRequest) break;
       batch.push(job);
@@ -203,7 +218,10 @@ export class Scheduler {
           ? error
           : new TranslationError('server', 'unexpected failure');
       for (const job of batch) {
-        this.failures.set(job.key, { error: failure, until: Date.now() + FAILURE_MEMORY_MS });
+        // The limit for background jobs must not keep the user from pointing at the same text.
+        if (!(failure.kind === 'budget' && job.isBackground)) {
+          this.failures.set(job.key, { error: failure, until: Date.now() + FAILURE_MEMORY_MS });
+        }
         job.reject(failure);
       }
     } finally {
@@ -223,13 +241,15 @@ export class Scheduler {
     for (let attempt = 0; ; attempt++) {
       const blocked = this.breaker.check();
       if (blocked) throw blocked;
-      if ((await this.usage.total()) + this.activeCharacters > this.monthlyCharLimit) {
+      const share = batch.every((job) => job.isBackground) ? BACKGROUND_SHARE : 1;
+      const limit = this.monthlyCharLimit * share;
+      if ((await this.usage.total()) + this.activeCharacters > limit) {
         throw new TranslationError('budget', 'monthly limit reached');
       }
       try {
         const answers = await this.provider.translate(
           request,
-          AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          AbortSignal.timeout(this.provider.capabilities.requestTimeoutMs ?? REQUEST_TIMEOUT_MS),
         );
         this.breaker.recordSuccess();
         await this.usage.record(characters);

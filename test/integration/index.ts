@@ -13,6 +13,9 @@ const ACTIVATION_TIMEOUT_MS = 20_000;
 /** How long to wait for the TypeScript extension that comes with the editor. */
 const LANGUAGE_SERVER_TIMEOUT_MS = 40_000;
 
+/** How long to wait for the editor to show something. */
+const CONDITION_TIMEOUT_MS = 10_000;
+
 /** Beginning of every translation of the fake service. */
 const TRANSLATED = '訳文';
 
@@ -22,11 +25,16 @@ const requests: { url: string; texts: string[] }[] = [];
 /** Status that the fake service answers with. */
 let status = 200;
 
+/** Name that the fake service drops, as real ones do from time to time. */
+const LOST_TERM = /<span class="notranslate">lostName<\/span>/g;
+
 /** Stands in for Azure. Keeps the text, so that tests can see what arrived. */
 function fakeAzure(url: string, init: RequestInit): Promise<Response> {
   const texts = (JSON.parse(init.body as string) as { Text: string }[]).map(({ Text }) => Text);
   requests.push({ url, texts });
-  const answer = texts.map((text) => ({ translations: [{ text: `${TRANSLATED} ${text}` }] }));
+  const answer = texts.map((text) => ({
+    translations: [{ text: `${TRANSLATED} ${text.replace(LOST_TERM, '')}` }],
+  }));
   return Promise.resolve(new Response(JSON.stringify(answer), { status }));
 }
 
@@ -43,6 +51,22 @@ async function hoverAt(document: vscode.TextDocument, word: string): Promise<str
     .flatMap((hover) => hover.contents as vscode.MarkdownString[])
     .map((content) => content.value)
     .filter((value) => value.includes('command:vscTranslator.') || value.includes(TRANSLATED));
+}
+
+/** Changes how comments are displayed, or restores the default. */
+async function setDisplayMode(mode: string | undefined): Promise<void> {
+  await vscode.workspace
+    .getConfiguration('vscTranslator')
+    .update('displayMode', mode, vscode.ConfigurationTarget.Global);
+}
+
+/** Waits until a condition holds, and fails with the message otherwise. */
+async function waitUntil(condition: () => boolean, message: string): Promise<void> {
+  const deadline = Date.now() + CONDITION_TIMEOUT_MS;
+  while (!condition()) {
+    assert.ok(Date.now() < deadline, message);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 /** Opens a document with the given content. */
@@ -206,6 +230,117 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
     }
     assert.match(content, /訳文 Opens the door\\\./);
     assert.match(content, /`@param key` 訳文 Fits the lock\\\./);
+  },
+
+  'draws translations over the comments on the screen': async ({ display }) => {
+    const content = [
+      'let first = 0;',
+      '// Covers these',
+      '// two lines.',
+      '// disabled(code);',
+      '',
+      '/** @param key Fits the lock. */',
+      'function open(key) {} // At the end.',
+      '',
+      '// Written right now.',
+    ].join('\n');
+    const document = await open('javascript', content);
+    const editor = await vscode.window.showTextDocument(document);
+    const before = requests.length;
+    await setDisplayMode('overlay');
+    /** Returns the lines as they appear on the screen. */
+    const screen = (): string[] => {
+      const lines = content.split('\n');
+      const placements = display.placementsIn(editor);
+      for (const { line, start, end, text } of placements.sort((a, b) => b.start - a.start)) {
+        lines[line] = (lines[line] ?? '').slice(0, start) + text + (lines[line] ?? '').slice(end);
+      }
+      return lines;
+    };
+    await waitUntil(() => display.placementsIn(editor).length === 5, 'nothing was drawn');
+    assert.deepEqual(screen(), [
+      'let first = 0;',
+      `// ${TRANSLATED} Covers`,
+      '// these two lines.',
+      '// disabled(code);',
+      '',
+      `/** @param key ${TRANSLATED} Fits the lock. */`,
+      `function open(key) {} // ${TRANSLATED} At the end.`,
+      '',
+      `// ${TRANSLATED} Written right now.`,
+    ]);
+    assert.equal(document.getText(), content);
+    assert.equal(requests.length, before + 1);
+    // Neither the code nor the text that an earlier test has translated.
+    assert.deepEqual(requests.at(-1)?.texts.sort(), [
+      'At the end.',
+      'Covers these two lines.',
+      'Written right now.',
+    ]);
+
+    // The original can be read by pointing at the translation.
+    const [hover = ''] = await hoverAt(document, 'Covers');
+    assert.match(hover, /^Covers these two lines\\\.\n\n`disabled\(code\)`;\n\n---\n\n訳文 Covers/);
+
+    // A comment turns back into the original while the cursor is in it.
+    editor.selection = new vscode.Selection(8, 5, 8, 5);
+    await waitUntil(() => screen()[8] === '// Written right now.', 'the original did not appear');
+    assert.equal(screen()[1], `// ${TRANSLATED} Covers`);
+    await editor.edit((edit) => {
+      edit.insert(new vscode.Position(8, 10), ' differently');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.equal(requests.length, before + 1, 'a comment was sent while it was being written');
+    editor.selection = new vscode.Selection(0, 0, 0, 0);
+    await waitUntil(() => requests.length === before + 2, 'the edited comment was not sent');
+    assert.deepEqual(requests.at(-1)?.texts, ['Written differently right now.']);
+
+    await vscode.commands.executeCommand('vscTranslator.toggleDisplay');
+    await waitUntil(() => display.placementsIn(editor).length === 0, 'the originals are missing');
+    await vscode.commands.executeCommand('vscTranslator.toggleDisplay');
+    await waitUntil(() => display.placementsIn(editor).length === 5, 'nothing was drawn again');
+
+    await setDisplayMode('inline');
+    await waitUntil(() => display.placementsIn(editor)[0]?.gap === 3, 'the mode did not change');
+    assert.equal(display.placementsIn(editor)[0]?.text, `${TRANSLATED} Covers these two lines.`);
+    await setDisplayMode(undefined);
+    await waitUntil(() => display.placementsIn(editor).length === 0, 'the mode did not end');
+  },
+
+  'keeps the original if the translation lost a name': async ({ display }) => {
+    const document = await open('javascript', 'run();\n// Reset lostName first.\n\n// Then wait.');
+    const editor = await vscode.window.showTextDocument(document);
+    const linesDrawn = (): number[] => display.placementsIn(editor).map(({ line }) => line);
+    await setDisplayMode('overlay');
+    await waitUntil(() => linesDrawn().includes(3), 'nothing was drawn');
+    assert.deepEqual(linesDrawn(), [3]);
+    assert.match((await hoverAt(document, 'Reset')).join(), /`lostName`/);
+    await setDisplayMode('inline');
+    await waitUntil(() => linesDrawn().length === 2, 'the translation is missing');
+    await setDisplayMode(undefined);
+  },
+
+  'sends nothing while the user scrolls': async ({ display }) => {
+    const lines = Array.from({ length: 3_000 }, (_, line) => `f(${line}); // Unique note ${line}.`);
+    const document = await open('javascript', lines.join('\n'));
+    const editor = await vscode.window.showTextDocument(document);
+    await setDisplayMode('overlay');
+    await waitUntil(() => display.placementsIn(editor).length > 0, 'nothing was drawn');
+    const before = requests.length;
+    for (let line = 0; line < 2_900; line += 60) {
+      editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.AtTop);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    const last = editor.visibleRanges[0]?.start.line ?? 0;
+    assert.ok(last > 2_000, `the editor did not scroll: ${last}`);
+    assert.equal(requests.length, before, 'texts were sent while scrolling');
+    await waitUntil(
+      () => display.placementsIn(editor).some(({ line }) => line > 2_800),
+      'the last screen was not translated',
+    );
+    const sent = requests.slice(before).flatMap(({ texts }) => texts);
+    assert.ok(sent.length < 150, `${sent.length} texts were sent`);
+    await setDisplayMode(undefined);
   },
 
   'respects the settings': async () => {
