@@ -19,6 +19,7 @@ describe('inlineCode', () => {
     ['`foo`', '`foo`'],
     ['``a`b``', '``a`b``'],
     ['a`', '`` a` ``'],
+    ['`', '`` ` ``'],
   ])('renders %s as %s', (text, expected) => {
     expect(inlineCode(text)).toBe(expected);
   });

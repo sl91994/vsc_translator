@@ -19,12 +19,27 @@ export function escapeMarkdown(text: string): string {
 
 /** Renders text as inline code, whatever characters it contains. */
 export function inlineCode(text: string): string {
-  // Terms may already have the backticks of the original comment.
-  const code = text.replace(/\s+/g, ' ').replace(/^(`+)(.*)\1$/, '$2');
+  const code = stripBackticks(text.replace(/\s+/g, ' '));
   const longestRun = Math.max(0, ...(code.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longestRun + 1);
   const padding = code.startsWith('`') || code.endsWith('`') ? ' ' : '';
   return fence + padding + code + padding + fence;
+}
+
+/**
+ * Removes the backticks around a term, which it may still have from the original comment.
+ * Counts them one by one, since a regular expression takes seconds on thousands of backticks.
+ */
+function stripBackticks(text: string): string {
+  let count = 0;
+  while (
+    count * 2 < text.length - 1 &&
+    text.charAt(count) === '`' &&
+    text.charAt(text.length - 1 - count) === '`'
+  ) {
+    count++;
+  }
+  return text.slice(count, text.length - count);
 }
 
 /** Renders the paragraphs of a comment. */
