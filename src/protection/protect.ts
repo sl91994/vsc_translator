@@ -1,0 +1,134 @@
+import { TERM_PATTERNS, type TermKind } from './patterns';
+
+/** Fixed translations by source term. `null` keeps the term as it is. */
+export type Glossary = Readonly<Record<string, string | null>>;
+
+/** Piece of text prepared for a provider. */
+export type SourcePart =
+  | { readonly type: 'text'; readonly value: string }
+  | { readonly type: 'term'; readonly term: Term };
+
+/** Part of the text that must come back unchanged. */
+interface Term {
+  /** What the provider receives. Differs from the original for secrets. */
+  readonly sent: string;
+  /** What the user sees. Differs from the original for glossary terms. */
+  readonly display: string;
+  readonly isCode: boolean;
+}
+
+/** Piece of a finished translation. */
+export interface RichPart {
+  readonly value: string;
+  readonly isCode: boolean;
+}
+
+/** Finished translation with the protected terms put back. */
+export interface RestoredText {
+  readonly parts: readonly RichPart[];
+  /** Terms that the provider lost. The user should be told about them. */
+  readonly missing: readonly string[];
+}
+
+/** Match of a protected term in the original text. */
+interface Match {
+  readonly start: number;
+  readonly end: number;
+  readonly kind: TermKind;
+  readonly display?: string | undefined;
+}
+
+/** Splits text into translatable parts and terms that must survive the translation. */
+export function protect(text: string, glossary: Glossary = {}): SourcePart[] {
+  const matches: Match[] = [];
+  const add = (match: Match): void => {
+    const overlaps = matches.some((other) => match.start < other.end && other.start < match.end);
+    if (!overlaps && match.end > match.start) matches.push(match);
+  };
+
+  for (const { kind, pattern } of TERM_PATTERNS) {
+    if (kind !== 'secret') continue;
+    for (const [start, end] of findAll(text, pattern)) add({ start, end, kind });
+  }
+  // The user's own terms take precedence over everything but secrets. Longer ones come
+  // first, so that "race condition" wins over "race".
+  const entries = Object.entries(glossary).sort(([a], [b]) => b.length - a.length);
+  for (const [term, translation] of entries) {
+    if (term.trim() === '') continue;
+    const pattern = new RegExp(`(?<!\\w)${escapeRegExp(term.trim())}(?!\\w)`, 'gi');
+    for (const [start, end] of findAll(text, pattern)) {
+      add({ start, end, kind: 'text', display: translation ?? undefined });
+    }
+  }
+  for (const { kind, pattern } of TERM_PATTERNS) {
+    if (kind === 'secret') continue;
+    for (const [start, end] of findAll(text, pattern)) add({ start, end, kind });
+  }
+
+  matches.sort((a, b) => a.start - b.start);
+  const parts: SourcePart[] = [];
+  let position = 0;
+  let secretCount = 0;
+  for (const { start, end, kind, display } of matches) {
+    if (start > position) parts.push({ type: 'text', value: text.slice(position, start) });
+    const original = text.slice(start, end);
+    parts.push({
+      type: 'term',
+      term: {
+        sent: kind === 'secret' ? `HIDDEN${++secretCount}` : original,
+        display: display ?? original,
+        isCode: kind === 'code',
+      },
+    });
+    position = end;
+  }
+  if (position < text.length) parts.push({ type: 'text', value: text.slice(position) });
+  return parts;
+}
+
+/** Tells whether anything is left to translate once the terms are set aside. */
+export function hasTranslatableText(parts: readonly SourcePart[]): boolean {
+  return parts.some((part) => part.type === 'text' && /\p{L}{2}/u.test(part.value));
+}
+
+/** Piece of a provider's answer, in which terms still have the form they were sent in. */
+export interface AnswerPart {
+  readonly type: 'text' | 'term';
+  readonly value: string;
+}
+
+/** Puts the original terms back into an answer and reports those that were lost. */
+export function restore(
+  source: readonly SourcePart[],
+  answer: readonly AnswerPart[],
+): RestoredText {
+  const terms = source.flatMap((part) => (part.type === 'term' ? [part.term] : []));
+  const bySent = new Map(terms.map((term) => [term.sent, term]));
+  const found = new Set<string>();
+
+  const parts = answer.map(({ type, value }): RichPart => {
+    const term = type === 'term' ? bySent.get(value.trim()) : undefined;
+    if (!term) return { value, isCode: false };
+    found.add(term.sent);
+    return { value: term.display, isCode: term.isCode };
+  });
+  const missing = [...bySent.values()].filter((term) => !found.has(term.sent));
+  return {
+    parts: parts.filter((part) => part.value !== ''),
+    missing: missing.map((term) => term.display),
+  };
+}
+
+/** Returns the ranges matched by a pattern, or by its first group if there is one. */
+function findAll(text: string, pattern: RegExp): [start: number, end: number][] {
+  return [...text.matchAll(pattern)].map((match) => {
+    const value = match[1] ?? match[0];
+    const start = match.index + match[0].lastIndexOf(value);
+    return [start, start + value.length];
+  });
+}
+
+/** Escapes text for literal use in a regular expression. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+}
