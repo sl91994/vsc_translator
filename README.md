@@ -59,8 +59,9 @@ Visual Studio Code の拡張機能です．
 1. [Ollama](https://ollama.com/) を導入し，モデルを取得します (例: `ollama pull gemma3:4b`)．
 2. 「VSC Translator: 翻訳を設定」で「Ollama / OpenAI-compatible API」を選び，アドレスとモデルを指定します．APIキーは空欄で構いません．
 
+- 翻訳専用のモデルも使えます．日本語と英語の間の翻訳には `plamo-3-translate-8b` の [GGUF 版](https://huggingface.co/pfnet/plamo-3-translate-8b-GGUF)を勧めます (`ollama pull hf.co/pfnet/plamo-3-translate-8b-GGUF:Q4_K_M`)．業務で使う場合は，モデルのライセンスを確認してください．
 - 1B 程度の小さなモデルは，変数名を落としたり誤訳したりすることが多いため，4B 以上を勧めます．
-- GPU がない場合は，1段落に数秒かかります．
+- GPU がない場合は，1段落に数秒から10秒程度かかります．
 - WSL や SSH で開いているときの `localhost` は，接続先 (WSL やサーバー) を指します．Windows 側の Ollama を使う場合は，WSL から届くアドレスを指定してください．
 
 ## 開発方法
