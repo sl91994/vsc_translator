@@ -75,14 +75,16 @@ function collectSpans(
   }
 
   return groups.map((group, index) => {
-    const start = group[0]?.startIndex ?? 0;
+    const continuation = group[0]?.startIndex === 0 && inComment;
+    // Some grammars tag the indentation in front of a comment as part of it.
+    const tokens = continuation ? group : group.slice(firstVisible(line, group));
+    const start = tokens[0]?.startIndex ?? 0;
     // Grammars see a trailing newline, which can push the end past the line.
-    const end = Math.min(group.at(-1)?.endIndex ?? start, line.length);
-    const continuation = start === 0 && inComment;
+    const end = Math.min(tokens.at(-1)?.endIndex ?? start, line.length);
 
-    const body = group.findIndex((token) => !isMarker(token));
-    const markerEnd = continuation || body === 0 ? undefined : group[body - 1]?.endIndex;
-    const closer = group.at(-1);
+    const body = tokens.findIndex((token) => !isMarker(token));
+    const markerEnd = continuation || body === 0 ? undefined : tokens[body - 1]?.endIndex;
+    const closer = tokens.at(-1);
     const hasCloser = closer !== undefined && isMarker(closer) && (continuation || body > 0);
     return measureSpan(line, {
       start,
@@ -93,4 +95,12 @@ function collectSpans(
       continues: continues && index === groups.length - 1,
     });
   });
+}
+
+/** Returns the index of the first token that is not only whitespace. */
+function firstVisible(line: string, tokens: readonly IToken[]): number {
+  const index = tokens.findIndex(
+    ({ startIndex, endIndex }) => line.slice(startIndex, endIndex).trim() !== '',
+  );
+  return Math.max(0, index);
 }

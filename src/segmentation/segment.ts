@@ -1,5 +1,6 @@
 import type { CommentLine } from '../extraction/types';
 import { isDirective } from './directives';
+import { simplifyInline } from './inline';
 
 /** A paragraph of a comment. This is the unit of translation and caching. */
 export interface Segment {
@@ -27,8 +28,11 @@ const TAG = /^(?:[@\\][A-Za-z][\w-]*(?:\s+\{[^}]*\})?|:[A-Za-z][\w-]*:)(?=\s|$)(
 /** Google style entry such as `name (int): text`. Only valid when indented. */
 const INDENTED_ENTRY = /^\*{0,2}[A-Za-z_][\w.]*(?:\s*\([^)]*\))?\s*:(?=\s+\S)/;
 
-/** NumPy style entry such as `name : int`, whose description follows on the next line. */
-const NUMPY_ENTRY = /^[\w*]+(?:, ?[\w*]+)* : \S.*$/;
+/** NumPy style entry such as `name : int`. Only valid below an underlined heading. */
+const NUMPY_ENTRY = /^([\w*.]+(?:, ?[\w*.]+)*) : (\S.*)$/;
+
+/** Underlined heading below which NumPy entries are followed by a description, not a type. */
+const NUMPY_DESCRIPTIONS = /^see also$/i;
 
 /** Opening XML documentation tag of C# or F#. */
 const XML_OPEN = /^<([A-Za-z]\w*)((?:\s+[\w:]+="[^"]*")*)\s*>/;
@@ -43,21 +47,49 @@ const HEADING_DECORATION = /^(?:[=\-*#~_+]{3,}|#{1,6})\s+|\s+[=\-*#~_+|]{3,}$|\s
 /** Work marks that start a new thought even without a blank line. */
 const WORK_MARK = /^(?:TODO|FIXME|XXX|HACK|NOTE|BUG)\b/;
 
-/** Lines that hold code or tables rather than prose. */
-const VERBATIM_LINE = /^(?:>>>|\.\.\. |\$ |\|)/;
+/** Lines that hold commands, tables, link targets, directives or names rather than prose. */
+const VERBATIM_LINE =
+  /^(?:[@\\](?:author|since|version|date|copyright)\b|\$ |\||\[[^\]]+\]:\s*\S|\.\. [\w-]+::)/;
+
+/** Beginnings of code examples and how to recognize their last line. */
+const EXAMPLES: readonly { readonly start: RegExp; readonly end: RegExp }[] = [
+  { start: /^(?:```|~~~)/, end: /^(?:```|~~~)/ },
+  { start: /^\{@snippet\b/, end: /^\}/ },
+  { start: /^<(pre|code)\b[^>]*>(?!.*<\/\1>)/, end: /<\/(?:pre|code)>/ },
+  // A Python session lasts until the next blank line.
+  { start: /^>>>/, end: /^$/ },
+];
+
+/** JSDoc tag whose content is code until the next tag. */
+const EXAMPLE_TAG = /^@example\b/;
+
+/** Wide gaps, which are typical of tables and diagrams. Their lines must not be joined. */
+const COLUMN_GAP = /\S {3,}\S/;
+
+/** Underline of a heading. */
+const UNDERLINE = /^(?:-{3,}|={3,}|~{3,}|\^{3,})$/;
+
+/** Reference such as `.. [1]` in a Sphinx document. */
+const CITATION = /^\.\. (\[\w+\])\s+/;
 
 /** Splits a comment into paragraphs. Code examples, tables and tool directives are dropped. */
 export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
   const segments: Segment[] = [];
   let current:
     { text: string; label?: string | undefined; bullet?: string | undefined } | undefined;
-  let fenced = false;
+  /** Recognizes the end of the code example that the current line is in. */
+  let exampleEnd: RegExp | undefined;
+  /** Whether the lines after an `@example` tag are being skipped. */
+  let inExampleTag = false;
   let afterBlank = true;
   /** Whether the last paragraph was a list item or tag, whose later paragraphs are indented. */
   let insideItem = false;
+  /** Last heading that was underlined. */
+  let section: string | undefined;
 
   const flush = (): void => {
-    if (current?.text) segments.push(current);
+    const text = simplifyInline(current?.text ?? '');
+    if (text) segments.push({ ...current, text });
     current = undefined;
   };
 
@@ -65,13 +97,23 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
     const indent = line.length - line.trimStart().length;
     let text = line.trim().replace(XML_CLOSE, '').trimEnd();
 
-    if (/^(?:```|~~~)/.test(text)) {
-      fenced = !fenced;
-      flush();
+    if (exampleEnd) {
+      if (exampleEnd.test(text)) {
+        exampleEnd = undefined;
+        afterBlank = true;
+      }
       continue;
     }
-    if (fenced) continue;
+    exampleEnd = EXAMPLES.find(({ start }) => start.test(text))?.end;
+    if (exampleEnd || EXAMPLE_TAG.test(text)) {
+      flush();
+      inExampleTag = !exampleEnd;
+      continue;
+    }
+    if (inExampleTag && !TAG.test(text)) continue;
+    inExampleTag = false;
 
+    if (UNDERLINE.test(text) && current) section = current.text;
     // Blank lines and pure decoration such as `-----` separate paragraphs.
     if (!/[\p{L}\p{N}]/u.test(text)) {
       flush();
@@ -80,7 +122,7 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
     }
 
     const isExample = afterBlank && !insideItem && indent >= CODE_INDENT && !BULLET.test(text);
-    if (isExample || VERBATIM_LINE.test(text) || NUMPY_ENTRY.test(text) || isDirective(text)) {
+    if (isExample || VERBATIM_LINE.test(text) || isDirective(text)) {
       flush();
       // Keep `afterBlank` so that the following lines of an example are dropped as well.
       if (!isExample) afterBlank = false;
@@ -90,7 +132,9 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
     const isHeading = /^#{1,6}\s/.test(text);
     text = text.replace(HEADING_DECORATION, '');
 
-    const start = parseStart(text, indent);
+    const start = parseStart(text, indent, section);
+    // The first line of an HTML paragraph starts a new one, like after a blank line.
+    if (/^<p>/i.test(text) || COLUMN_GAP.test(text)) flush();
     if (start) {
       flush();
       current = start;
@@ -113,8 +157,16 @@ export function splitIntoSegments(lines: readonly CommentLine[]): Segment[] {
 function parseStart(
   text: string,
   indent: number,
+  section: string | undefined,
 ): { text: string; label?: string; bullet?: string } | undefined {
-  const bullet = BULLET.exec(text);
+  const numpy = section === undefined ? null : NUMPY_ENTRY.exec(text);
+  if (numpy?.[1] && numpy[2]) {
+    return NUMPY_DESCRIPTIONS.test(section ?? '')
+      ? { label: numpy[1], text: numpy[2] }
+      : { label: text, text: '' };
+  }
+
+  const bullet = BULLET.exec(text) ?? CITATION.exec(text);
   if (bullet?.[1]) return { bullet: bullet[1], text: text.slice(bullet[0].length) };
 
   const tag =

@@ -27,6 +27,7 @@ describe('splitIntoSegments', () => {
       ' * @param [mode=r] How to open it.',
       ' * @returns {number} The descriptor.',
       ' * @internal',
+      ' * @author Jane Doe',
       ' ',
     ];
     expect(split(doc.join('\n'))).toEqual([
@@ -50,10 +51,17 @@ describe('splitIntoSegments', () => {
       { label: ':param path:', text: 'The path.' },
       { label: ':returns:', text: 'The descriptor.' },
     ]);
-    expect(split('Parameters\n----------\npath : str\n    The path.')).toEqual([
+    expect(
+      split(
+        'Parameters\n----------\npath : str\n    The path.\n\nSee Also\n--------\nclose : Closes a\n    file.',
+      ),
+    ).toEqual([
       { text: 'Parameters' },
-      { text: 'The path.' },
+      { label: 'path : str', text: 'The path.' },
+      { text: 'See Also' },
+      { label: 'close', text: 'Closes a file.' },
     ]);
+    expect(split('Note : this matters.')).toEqual([{ text: 'Note: this matters.' }]);
   });
 
   it('understands XML documentation', () => {
@@ -100,6 +108,34 @@ describe('splitIntoSegments', () => {
     const kept = split(text);
     // "region ..." is indistinguishable from an editor fold marker.
     expect(kept).toEqual(text.startsWith('region') ? [] : [{ text }]);
+  });
+
+  it.each([
+    ['a Python session', 'Text.\n>>> f(1)\narray([1, 2])\n\nMore.'],
+    ['a Javadoc snippet', 'Text.\n{@snippet :\nfoo(bar);\n}\nMore.'],
+    ['a preformatted block', 'Text.\n<pre>\nfoo bar\n</pre>\nMore.'],
+    ['an example tag', 'Text.\n@example\nfoo(bar)\n\nbaz()\n@remarks\nMore.'],
+    ['link targets', 'Text.\n\n[std]: std::sync::Mutex\n[foo]: https://example.com\n\nMore.'],
+  ])('drops %s', (_name, text) => {
+    expect(split(text).map((segment) => segment.text)).toEqual(['Text.', 'More.']);
+  });
+
+  it('does not join the rows of a table', () => {
+    expect(split('name     meaning\nfoo      first value\nbar      second value')).toHaveLength(3);
+  });
+
+  it.each([
+    ['See {@link Foo.bar} or {@link Foo#baz(int) the other}.', 'See `Foo.bar` or the other.'],
+    ['Returns {@code new Foo() {}} here', 'Returns `new Foo() {}` here'],
+    [
+      'The [`Mutex`][m] of [the book](https://e.com/a) at a[0][1]',
+      'The `Mutex` of the book at a[0][1]',
+    ],
+    ['A <i>new</i> <see cref="Lock"/>, <c>x</c>', 'A new `Lock`, `x`'],
+    ['Keep `<b>` and a < b  here', 'Keep `<b>` and a < b here'],
+    ['Uses :class:`Foo` and `the docs <https://e.com>`_.', 'Uses `Foo` and the docs.'],
+  ])('simplifies "%s"', (text, expected) => {
+    expect(split(text)).toEqual([{ text: expected }]);
   });
 
   it('joins hyphenated words and Japanese without spaces', () => {
