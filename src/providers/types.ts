@@ -1,11 +1,16 @@
 import type { MarkupStyle } from '../protection/markup';
 
+/** Languages of a translation, as lower-case tags such as `ja` or `zh-hans`. */
+export interface Languages {
+  readonly targetLanguage: string;
+  /** Only given if it is certain. Otherwise the service has to detect it. */
+  readonly sourceLanguage?: string | undefined;
+}
+
 /** Texts to translate in one request. */
-export interface TranslateRequest {
+export interface TranslateRequest extends Languages {
   /** Texts with protected terms marked in the provider's markup style. */
   readonly texts: readonly string[];
-  /** Lower-case language tag such as `ja` or `zh-hans`. */
-  readonly targetLanguage: string;
 }
 
 /** Limits and traits the shared pipeline needs to drive a provider. */

@@ -28,7 +28,7 @@ export const deepl: ProviderDefinition = {
       maxCharsPerRequest: 30_000,
       ...(apiKey.endsWith(FREE_KEY_SUFFIX) && { monthlyCharLimit: 500_000 }),
     },
-    async translate({ texts, targetLanguage }, signal) {
+    async translate({ texts, targetLanguage, sourceLanguage }, signal) {
       const host = apiKey.endsWith(FREE_KEY_SUFFIX) ? 'api-free.deepl.com' : 'api.deepl.com';
       const answer = await postJson(
         fetch,
@@ -38,6 +38,8 @@ export const deepl: ProviderDefinition = {
           body: {
             text: texts,
             target_lang: LANGUAGE_CODES[targetLanguage] ?? targetLanguage.toUpperCase(),
+            // Has no variants, unlike the target.
+            ...(sourceLanguage && { source_lang: sourceLanguage.split('-')[0]?.toUpperCase() }),
             tag_handling: 'xml',
             ignore_tags: [XML_TERM_TAG],
           },

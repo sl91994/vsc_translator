@@ -23,7 +23,7 @@ interface InlineText {
 }
 
 /** Characters of one hover that are translated at most. The rest is cut. */
-const MAX_CHARACTERS = 5_000;
+export const MAX_CHARACTERS = 5_000;
 
 /**
  * Facts such as `size = 8`, which rust-analyzer shows above the description. For a string in the

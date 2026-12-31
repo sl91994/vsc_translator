@@ -68,6 +68,14 @@ export class HoverWriter {
     return `[${escapeMarkdown(label)}](command:${COMMANDS.copy}?${parameters})`;
   }
 
+  /** Writes a failure to the log, and returns an explanation for the user. */
+  explain(error: unknown): string {
+    const reason =
+      error instanceof TranslationError ? `${error.kind}, ${error.message}` : describeError(error);
+    this.log.warn(`Translation failed: ${reason}`);
+    return describeFailure(error);
+  }
+
   /** Translates blocks. Failures are kept, so that the other paragraphs still show up. */
   async translate(
     blocks: readonly Block[],
@@ -104,14 +112,7 @@ export class HoverWriter {
     const sections: string[] = [];
     const footer = [escapeMarkdown(this.session.definition?.label ?? '')];
     if (translations.length > 0) {
-      sections.push(
-        joinBlocks(
-          results.map(({ block, outcomes: own }) => [
-            block,
-            block.layout(own.map((outcome) => renderSegment(outcome, block.links))),
-          ]),
-        ),
-      );
+      sections.push(renderBlocks(results));
       const missing = translations.flatMap((translation) => translation.missing);
       if (missing.length > 0) {
         const terms = missing.map(inlineCode).join(', ');
@@ -135,17 +136,29 @@ export class HoverWriter {
     }
     if (failure) {
       const { error } = failure;
-      this.log.warn(
-        `Translation failed: ${error instanceof TranslationError ? `${error.kind}, ${error.message}` : describeError(error)}`,
-      );
-      sections.push(`⚠ ${escapeMarkdown(describeFailure(error))}`);
-      if (error instanceof TranslationError && error.kind === 'auth') {
-        footer.push(`[${vscode.l10n.t('Set up translation')}](command:${COMMANDS.setup})`);
-      }
+      sections.push(`⚠ ${escapeMarkdown(this.explain(error))}`);
+      footer.push(...linkToSetup(error));
     }
     sections.push(`---\n\n${footer.join(' | ')}`);
     return sections.join('\n\n');
   }
+}
+
+/** Returns a link to the setup if that solves a failure. */
+export function linkToSetup(error: unknown): string[] {
+  return error instanceof TranslationError && error.kind === 'auth'
+    ? [`[${vscode.l10n.t('Set up translation')}](command:${COMMANDS.setup})`]
+    : [];
+}
+
+/** Renders blocks with the translations of their paragraphs. */
+export function renderBlocks(results: readonly BlockOutcome[]): string {
+  return joinBlocks(
+    results.map(({ block, outcomes }) => [
+      block,
+      block.layout(outcomes.map((outcome) => renderSegment(outcome, block.links))),
+    ]),
+  );
 }
 
 /** Tells whether the argument of a command names a text that can be copied. */

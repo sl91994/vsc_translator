@@ -78,7 +78,7 @@ export function renderSegment({ segment, parts }: RenderedSegment, links?: Links
   const label = segment.label ? `${inlineCode(segment.label.replaceAll('`', ''))} ` : '';
   // Numbers are written out, because Markdown would renumber them.
   const bullet = segment.bullet
-    ? /\d/.test(segment.bullet)
+    ? /\p{N}/u.test(segment.bullet)
       ? `${escapeMarkdown(segment.bullet)} `
       : '- '
     : '';

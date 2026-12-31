@@ -9,5 +9,9 @@ export const COMMANDS = {
   clearCache: 'vscTranslator.clearCache',
   removeApiKey: 'vscTranslator.removeApiKey',
   copy: 'vscTranslator.copyTranslation',
+  convert: 'vscTranslator.convertToEnglish',
+  accept: 'vscTranslator.acceptConversion',
+  acceptAll: 'vscTranslator.acceptAllConversions',
+  discard: 'vscTranslator.discardConversion',
   showMenu: 'vscTranslator.showMenu',
 } as const;

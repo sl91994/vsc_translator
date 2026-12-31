@@ -81,6 +81,28 @@
         "category": "VSC Translator"
       },
       {
+        "command": "vscTranslator.convertToEnglish",
+        "title": "%command.convertToEnglish%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.acceptConversion",
+        "title": "%command.acceptConversion%",
+        "category": "VSC Translator",
+        "icon": "$(check)"
+      },
+      {
+        "command": "vscTranslator.acceptAllConversions",
+        "title": "%command.acceptAllConversions%",
+        "category": "VSC Translator"
+      },
+      {
+        "command": "vscTranslator.discardConversion",
+        "title": "%command.discardConversion%",
+        "category": "VSC Translator",
+        "icon": "$(close)"
+      },
+      {
         "command": "vscTranslator.showMenu",
         "title": "%command.showMenu%",
         "category": "VSC Translator"
@@ -91,8 +113,46 @@
         {
           "command": "vscTranslator.copyTranslation",
           "when": "false"
+        },
+        {
+          "command": "vscTranslator.convertToEnglish",
+          "when": "editorIsOpen && !editorReadonly"
+        },
+        {
+          "command": "vscTranslator.acceptConversion",
+          "when": "vscTranslator.suggestion == ready"
+        },
+        {
+          "command": "vscTranslator.acceptAllConversions",
+          "when": "vscTranslator.suggestion == ready"
+        },
+        {
+          "command": "vscTranslator.discardConversion",
+          "when": "vscTranslator.suggestion"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "vscTranslator.convertToEnglish",
+          "group": "1_modification@90",
+          "when": "!editorReadonly && config.vscTranslator.enabled"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "vscTranslator.acceptConversion",
+          "group": "inline@1",
+          "when": "commentController == vscTranslator && commentThread == ready"
+        },
+        {
+          "command": "vscTranslator.discardConversion",
+          "group": "inline@2",
+          "when": "commentController == vscTranslator"
         }
       ]
+    },
+    "configurationDefaults": {
+      "comments.openView": "firstFileUnresolved"
     },
     "configuration": {
       "title": "VSC Translator",
@@ -214,6 +274,23 @@
         "key": "alt+j",
         "mac": "ctrl+alt+j",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "vscTranslator.convertToEnglish",
+        "key": "shift+alt+j",
+        "mac": "ctrl+shift+alt+j",
+        "when": "editorTextFocus && !editorReadonly"
+      },
+      {
+        "command": "vscTranslator.acceptConversion",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && vscTranslator.suggestion == ready"
+      },
+      {
+        "command": "vscTranslator.discardConversion",
+        "key": "escape",
+        "when": "editorTextFocus && vscTranslator.suggestion && !suggestWidgetVisible && !findWidgetVisible"
       }
     ]
   },

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { splitIntoWords } from '../../src/conversion/paragraphs';
+import { rewriteComment } from '../../src/conversion/rewrite';
 import { protect } from '../../src/protection/protect';
 import { splitIntoSegments } from '../../src/segmentation/segment';
 import { parseDocumentation } from '../../src/ui/documentation';
@@ -42,6 +44,21 @@ describe('repetitive comments', () => {
     inlineCode(text);
     expect(performance.now() - start).toBeLessThan(500);
   });
+
+  it.each(['- ', 'a ', '* a ', '値', '値 ', '・', '、', 'は'])(
+    'are processed quickly when they are converted: "%s"',
+    (seed) => {
+      const text = seed.repeat(5000 / seed.length);
+      const start = performance.now();
+      const lines = [{ text, continuation: false, line: 0, column: 0 }];
+      const block = { startLine: 0, startColumn: 0, endLine: 0, endColumn: text.length, lines };
+      const segment = { text, source: [{ line: 0, start: 0, end: text.length }] };
+      splitIntoSegments(lines);
+      const words = splitIntoWords([{ value: text, isCode: false }]);
+      rewriteComment(block, [text], [{ segment, words }], { maxWidth: 80, tabSize: 4 });
+      expect(performance.now() - start).toBeLessThan(500);
+    },
+  );
 
   it.each([
     "'",

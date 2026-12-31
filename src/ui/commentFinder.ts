@@ -54,6 +54,44 @@ export class CommentFinder implements vscode.Disposable {
     return (await this.indexOf(document)).blocksIn(firstLine, lastLine);
   }
 
+  /**
+   * Returns a comment as it would be after replacing it, without changing the document. Returns
+   * undefined if the new text would end the comment too early, or let it run into the code.
+   *
+   * @param range Where the comment is now.
+   */
+  async preview(
+    document: vscode.TextDocument,
+    range: vscode.Range,
+    replacement: string,
+  ): Promise<CommentBlock | undefined> {
+    const { start, end } = range;
+    const after = document.lineAt(end.line).text.slice(end.character);
+    const lines = (
+      document.lineAt(start.line).text.slice(0, start.character) +
+      replacement +
+      after
+    ).split('\n');
+    const added = lines.length - (end.line - start.line + 1);
+    const source: LineSource = {
+      get lineCount() {
+        return document.lineCount + added;
+      },
+      lineAt: (line) => {
+        if (line < start.line) return document.lineAt(line).text;
+        return lines[line - start.line] ?? document.lineAt(line - added).text;
+      },
+    };
+    const index = (await this.indexOf(document)).copyFor(source, start.line);
+    const block = await index.blockAt(start.line, start.character);
+    const isIntact =
+      block?.startLine === start.line &&
+      block.startColumn === start.character &&
+      block.endLine === start.line + lines.length - 1 &&
+      block.endColumn === (lines.at(-1)?.length ?? 0) - after.length;
+    return isIntact ? block : undefined;
+  }
+
   dispose(): void {
     for (const subscription of this.subscriptions) subscription.dispose();
   }

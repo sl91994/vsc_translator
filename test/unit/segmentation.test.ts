@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommentLine } from '../../src/extraction/types';
 import { isCommentedOutCode, isLicense } from '../../src/segmentation/exclusions';
-import { needsTranslation } from '../../src/segmentation/language';
+import { isWrittenIn, needsTranslation } from '../../src/segmentation/language';
 import { splitIntoSegments, type Segment } from '../../src/segmentation/segment';
 
 /** Turns text into the lines of a block comment. */
@@ -17,6 +17,51 @@ function split(comment: string): Omit<Segment, 'source'>[] {
     bullet,
   }));
 }
+
+describe('isWrittenIn', () => {
+  it.each([
+    ['初期化処理', 'ja', true],
+    ['初期化処理', 'zh-hans', true],
+    ['初期化する', 'zh-hans', false],
+    ['Инициализация', 'ru', true],
+    ['Initialisation', 'fr', false],
+    ['Initialize', 'ja', false],
+  ])('recognizes "%s" as %s: %s', (text, language, expected) => {
+    expect(isWrittenIn(text, language)).toBe(expected);
+  });
+});
+
+describe('comments in Japanese', () => {
+  /** Returns only the texts of the paragraphs. */
+  const texts = (comment: string): string[] => split(comment).map(({ text }) => text);
+
+  it('keeps lines apart that hold one statement each', () => {
+    expect(texts('初期化する\n設定を読み込む')).toEqual(['初期化する', '設定を読み込む']);
+    expect(texts('確認する．\nなければ作る．')).toEqual(['確認する．', 'なければ作る．']);
+    expect(texts('戻り値は null\n※変更しないこと')).toEqual(['戻り値は null', '※変更しないこと']);
+  });
+
+  it('joins lines within a sentence', () => {
+    expect(texts('ユーザーが\n見つからない場合は\nnull を返す')).toEqual([
+      'ユーザーが見つからない場合は null を返す',
+    ]);
+    const long = 'この関数はサーバーから取得したユーザーの情報を一定時間だけ保存';
+    expect(texts(`${long}\nし続ける`)).toEqual([`${long}し続ける`]);
+  });
+
+  it('knows the usual list markers', () => {
+    expect(split('・一つ目\n①二つ目\n１．三つ目')).toEqual([
+      { bullet: '・', text: '一つ目' },
+      { bullet: '①', text: '二つ目' },
+      { bullet: '１．', text: '三つ目' },
+    ]);
+  });
+
+  it('takes a single character for a word', () => {
+    expect(needsTranslation('値', 'en')).toBe(true);
+    expect(needsTranslation('x', 'ja')).toBe(false);
+  });
+});
 
 describe('splitIntoSegments', () => {
   it('joins wrapped lines and splits at blank lines', () => {
@@ -149,7 +194,7 @@ describe('splitIntoSegments', () => {
 
   it('joins hyphenated words and Japanese without spaces', () => {
     expect(split('a multi-\nline text')).toEqual([{ text: 'a multi-line text' }]);
-    expect(split('これは長い\n文章です')).toEqual([{ text: 'これは長い文章です' }]);
+    expect(split('これは\n長い文章です')).toEqual([{ text: 'これは長い文章です' }]);
   });
 });
 

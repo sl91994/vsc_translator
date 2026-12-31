@@ -30,13 +30,15 @@ export const azure: ProviderDefinition = {
       maxCharsPerRequest: 30_000,
       monthlyCharLimit: 2_000_000,
     },
-    async translate({ texts, targetLanguage }, signal) {
+    async translate({ texts, targetLanguage, sourceLanguage }, signal) {
       const query = new URLSearchParams({
         'api-version': '3.0',
         to: LANGUAGE_CODES[targetLanguage] ?? targetLanguage,
         textType: 'html',
-        // Used when a text is too short to detect its language.
-        suggestedFrom: 'en',
+        ...(sourceLanguage
+          ? { from: LANGUAGE_CODES[sourceLanguage] ?? sourceLanguage }
+          : // Used when a text is too short to detect its language.
+            { suggestedFrom: 'en' }),
       });
       const headers: Record<string, string> = { 'Ocp-Apim-Subscription-Key': apiKey };
       // Global resources have no region.

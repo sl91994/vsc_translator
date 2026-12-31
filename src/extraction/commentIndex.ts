@@ -16,13 +16,24 @@ const SLICE_MS = 10;
 
 /** Finds the comments of one document, keeping the results of lines that did not change. */
 export class CommentIndex<State = unknown> {
-  /** Results of the first lines. Everything after the end has not been analyzed yet. */
-  private readonly results: LineResult<State>[] = [];
-
+  /**
+   * @param results Results of the first lines, if they are known. Everything after the end has
+   *   not been analyzed yet.
+   */
   constructor(
     private readonly source: LineSource,
     private readonly analyzer: LineAnalyzer<State>,
+    private readonly results: LineResult<State>[] = [],
   ) {}
+
+  /**
+   * Returns the index of a changed copy of the document.
+   *
+   * @param firstLine The first line that differs. Results of the lines above are reused.
+   */
+  copyFor(source: LineSource, firstLine: number): CommentIndex<State> {
+    return new CommentIndex(source, this.analyzer, this.results.slice(0, firstLine));
+  }
 
   /** Forgets the results from an edited line on, since its state affects all later lines. */
   invalidateFrom(line: number): void {
