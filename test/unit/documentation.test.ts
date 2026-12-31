@@ -24,6 +24,11 @@ function render(markdown: string): string {
 
 // The samples have the form that the language servers really use.
 describe('parseDocumentation', () => {
+  it('does not send the value of a string in the code', () => {
+    expect(render('value of literal: ` my secret text `')).not.toContain('«');
+    expect(render('value of literal (truncated up to newline): ` a b `')).not.toContain('«');
+  });
+
   it('keeps the structure of a rust-analyzer hover', () => {
     const hover = [
       '\n```rust\nsample::Client\n```\n\n```rust\nstruct Client {\n    host: String,\n}\n```\n\n---\n',
