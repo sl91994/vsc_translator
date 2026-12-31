@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
-    "target": "ES2023",
-    "lib": ["ES2023"],
+    "target": "ES2024",
+    "lib": ["ES2024"],
     "module": "preserve",
     "types": ["node", "vscode"],
     "strict": true,
@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test", "vitest.config.mts"]
+  "include": ["src", "test", "vitest.config.mts"],
+  "exclude": ["test/fixtures"]
 }

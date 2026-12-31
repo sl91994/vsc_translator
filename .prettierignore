@@ -3,6 +3,7 @@ out/
 coverage/
 package-lock.json
 flake.lock
+test/fixtures/
 
 # Documents are written by hand in Japanese.
 *.md

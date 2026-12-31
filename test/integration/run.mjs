@@ -26,6 +26,8 @@ try {
       `--user-data-dir=${join(profile, 'data')}`,
       `--extensions-dir=${join(profile, 'extensions')}`,
       '--disable-workspace-trust',
+      // There is no system keyring on a CI machine.
+      '--use-inmemory-secretstorage',
     ],
   });
 } catch (error) {
