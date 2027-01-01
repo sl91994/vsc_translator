@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { splitIntoWords } from '../../src/conversion/paragraphs';
 import { rewriteComment } from '../../src/conversion/rewrite';
 import { protect } from '../../src/protection/protect';
+import { parseMarkdown } from '../../src/segmentation/markdownDocument';
 import { splitIntoSegments } from '../../src/segmentation/segment';
 import { parseDocumentation } from '../../src/ui/documentation';
 import { inlineCode, renderSegment } from '../../src/ui/markdown';
@@ -92,4 +93,32 @@ describe('repetitive comments', () => {
       expect(performance.now() - start).toBeLessThan(1000);
     },
   );
+
+  it.each([
+    '`',
+    '*',
+    '_',
+    '[',
+    '[a](',
+    '<a ',
+    '<!-- ',
+    '<pre>',
+    '<b>a',
+    '> ',
+    '- ',
+    '|a',
+    '|a\n|-\n',
+    '[^a]: a\n',
+    ':::a\n',
+    '---\n',
+    'a  \n',
+    '- a\n\n  ',
+  ])('are processed quickly in documents: "%s"', (seed) => {
+    const document = `${seed.repeat(20_000 / seed.length)}!`;
+    for (const text of [document, `<div>${document}`, `---\n${document}`]) {
+      const start = performance.now();
+      parseMarkdown(text.split('\n'));
+      expect(performance.now() - start).toBeLessThan(1000);
+    }
+  });
 });

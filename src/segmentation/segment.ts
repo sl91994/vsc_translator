@@ -1,8 +1,9 @@
-import type { CommentLine } from '../extraction/types';
+import type { CommentBlock, CommentLine } from '../extraction/types';
 import { isDirective } from './directives';
 import { isCommentedOutCode, isSentence } from './exclusions';
 import { simplifyInline } from './inline';
 import { isStatement, joinLines } from './lineBreaks';
+import type { Links } from './markdownInline';
 import { displayWidth } from './width';
 
 /** A paragraph of a comment. This is the unit of translation and caching. */
@@ -26,6 +27,21 @@ export interface SourceRange {
   /** Offsets within the text of that line. */
   readonly start: number;
   readonly end: number;
+}
+
+/** Text that reads as one unit: a comment, or a paragraph of a Markdown document. */
+export interface Passage {
+  readonly block: CommentBlock;
+  readonly segments: readonly Segment[];
+  readonly links?: Links | undefined;
+  /** Whether this is the text of a document rather than a comment. */
+  readonly isProse?: boolean;
+  /** Whether only some of the words are bold, linked or formatted otherwise. */
+  readonly isMixed?: boolean;
+  /** Whether this is the cell of a table, including the space behind its text. */
+  readonly isCell?: boolean;
+  /** Level of a heading, where 1 is the title of a document. */
+  readonly level?: number | undefined;
 }
 
 /** Paragraph that is still being collected. */
