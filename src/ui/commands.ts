@@ -81,7 +81,9 @@ async function selectDisplayMode(): Promise<void> {
     {
       mode: 'overlay',
       label: vscode.l10n.t('In place of the comments'),
-      detail: `${vscode.l10n.t('Draws translations over the comments. Files are not changed.')} ${automatic}`,
+      detail: vscode.l10n.t(
+        'Draws translations over the comments and the text of Markdown files, all of which is sent automatically once it is on the screen. Files are not changed.',
+      ),
     },
     {
       mode: 'inline',

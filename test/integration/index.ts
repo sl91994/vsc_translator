@@ -416,6 +416,135 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
     await waitUntil(() => display.placementsIn(editor).length === 0, 'the mode did not end');
   },
 
+  'draws translations over the text of a Markdown document': async ({ display }) => {
+    const sentence = 'This sentence is part of a line that is much longer than the window. ';
+    // The window is small, and only what is visible gets translated.
+    const lines = [
+      '---',
+      'title: Metadata stays',
+      '---',
+      '# A heading',
+      '- [Linked words](#linked)',
+      '- **Bold words**',
+      '',
+      '| Column one | Column two          |',
+      '| ---------- | ------------------- |',
+      '| `code`     | Explains **it** all |',
+      '',
+      '<!-- Note to self. -->',
+      `${sentence.repeat(12)}See [the guide](https://example.com/guide).`,
+      '```js',
+      '// In an example.',
+      '```',
+      ...Array.from({ length: 200 }, () => ''),
+    ];
+    const document = await open('markdown', lines.join('\n'));
+    const editor = await vscode.window.showTextDocument(document);
+    const before = requests.length;
+    await setDisplayMode('overlay');
+    await waitUntil(() => display.placementsIn(editor).length === 8, 'nothing was drawn');
+    const drawn = display
+      .placementsIn(editor)
+      .sort((a, b) => a.line - b.line || a.start - b.start)
+      .map(({ line, start, end, text }) => [line, lines[line]?.slice(start, end), text]);
+    assert.deepEqual(drawn, [
+      [3, 'A heading', `${TRANSLATED} A heading`],
+      [4, 'Linked words', `${TRANSLATED} Linked words`],
+      [5, 'Bold words', `${TRANSLATED} Bold words`],
+      [7, 'Column one', `${TRANSLATED} Column one`],
+      [7, 'Column two         ', `${TRANSLATED} Column two    `],
+      [9, 'Explains **it** all', `${TRANSLATED} Explains it all`],
+      [11, 'Note to self.', `${TRANSLATED} Note to self.`],
+      [12, lines[12], `${TRANSLATED} ${sentence.repeat(12)}See the guide.`],
+    ]);
+    const sent = requests.slice(before).flatMap(({ texts }) => texts);
+    assert.equal(sent.length, 8, sent.join('\n'));
+    assert.ok(!sent.join().includes('example.com'), 'an address was sent');
+    assert.equal(document.getText(), lines.join('\n'));
+
+    const [hover = ''] = await hoverAt(document, 'Linked words');
+    assert.match(hover, /^Linked words\n\n---\n\n訳文 Linked words\n/);
+    assert.deepEqual(await hoverAt(document, 'Metadata'), []);
+
+    // The paragraph turns back into the original while the cursor is in it.
+    editor.selection = new vscode.Selection(12, 200, 12, 200);
+    await waitUntil(() => display.placementsIn(editor).length === 7, 'no original appeared');
+    editor.selection = new vscode.Selection(0, 0, 0, 0);
+    await waitUntil(() => display.placementsIn(editor).length === 8, 'the original stayed');
+
+    // Comments in examples are found as well.
+    editor.revealRange(new vscode.Range(14, 0, 14, 0), vscode.TextEditorRevealType.AtTop);
+    await waitUntil(
+      () => display.placementsIn(editor).some(({ line }) => line === 14),
+      'the comment in the example was not translated',
+    );
+
+    // There is no space next to a paragraph, so only comments are translated there.
+    await setDisplayMode('inline');
+    await waitUntil(() => display.placementsIn(editor)[0]?.gap === 3, 'the mode did not change');
+    assert.deepEqual(
+      display.placementsIn(editor).map(({ line }) => line),
+      [11, 14],
+    );
+    await setDisplayMode(undefined);
+    await waitUntil(() => display.placementsIn(editor).length === 0, 'the mode did not end');
+  },
+
+  'keeps what the editor pins at the top': async ({ display }) => {
+    const filler = Array.from({ length: 300 }, (_, index) => `  ${index}`);
+    const drawnAfterScrolling = async (
+      language: string,
+      lines: readonly string[],
+    ): Promise<unknown[]> => {
+      const document = await open(language, [...lines, ...filler].join('\n'));
+      const editor = await vscode.window.showTextDocument(document);
+      await waitUntil(
+        () => display.placementsIn(editor).some(({ line }) => line === 2),
+        'nothing was drawn',
+      );
+      editor.revealRange(new vscode.Range(250, 0, 250, 0), vscode.TextEditorRevealType.AtTop);
+      await waitUntil(
+        () => display.placementsIn(editor).every(({ line }) => line !== 1),
+        'the view did not move',
+      );
+      return display
+        .placementsIn(editor)
+        .sort((a, b) => a.line - b.line)
+        .map(({ line, text }) => [line, text]);
+    };
+    await setDisplayMode('overlay');
+    assert.deepEqual(
+      await drawnAfterScrolling('markdown', ['# The title', '### Other part', '## This part']),
+      [
+        [0, `${TRANSLATED} The title`],
+        [2, `${TRANSLATED} This part`],
+      ],
+    );
+    assert.deepEqual(
+      await drawnAfterScrolling('typescript', [
+        'class Queue { // Collects requests.',
+        ' stop(); // Ends everything.',
+        ' run() { // Sends everything.',
+      ]),
+      [
+        [0, `${TRANSLATED} Collects requests.`],
+        [2, `${TRANSLATED} Sends everything.`],
+      ],
+    );
+  },
+
+  'never converts the text of a Markdown document': async ({ converter }) => {
+    const document = await open('markdown', '後で[消す](a.md)\n\n<!-- 後で消す -->');
+    const editor = await vscode.window.showTextDocument(document);
+    editor.selection = new vscode.Selection(0, 0, 2, 0);
+    await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    assert.deepEqual(suggestions(converter), []);
+    editor.selection = new vscode.Selection(2, 6, 2, 6);
+    await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
+    assert.match(suggestions(converter).join(), /\+ <!-- Remove this later -->/);
+    await vscode.commands.executeCommand('vscTranslator.discardConversion');
+  },
+
   'keeps the original if the translation lost a name': async ({ display }) => {
     const document = await open('javascript', 'run();\n// Reset lostName first.\n\n// Then wait.');
     const editor = await vscode.window.showTextDocument(document);
@@ -469,13 +598,12 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
     await vscode.commands.executeCommand('vscTranslator.convertToEnglish');
     assert.equal(document.getText(), lines.join('\n'), 'the document changed without approval');
     assert.deepEqual(
-      requests
-        .slice(before)
-        .map(({ url, texts }) => [
-          new URL(url).searchParams.get('from'),
-          new URL(url).searchParams.get('to'),
-          texts,
-        ]),
+      requests.slice(before).map(({ url, texts }) => [
+        new URL(url).searchParams.get('from'),
+        new URL(url).searchParams.get('to'),
+        // The order depends on which part of the cache was read first.
+        [...texts].sort(),
+      ]),
       [
         ['ja', 'en', ['<span class="notranslate">`fetchUser`</span>を呼ぶ．', 'ユーザーのID']],
         [null, 'ja', ['Calls <span class="notranslate">`fetchUser`</span>.', 'ID of the user']],

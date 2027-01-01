@@ -23,6 +23,7 @@ describe('protect', () => {
     ['Prints %s and $HOME, ${name}', ['%s', '$HOME', '${name}']],
     ['Uses std::vector<int> here', ['std::vector', '<int>']],
     ['TODO(alice): fix #123 in v1.2.3', ['TODO(alice)', '#123', 'v1.2.3']],
+    ['A :rocket: start[^1], at 10:30:45', [':rocket:', '[^1]']],
     ['Edit package.json of process.env', ['package.json', 'process.env']],
     ['Returns _private and __init__', ['_private', '__init__']],
     [

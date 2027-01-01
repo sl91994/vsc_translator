@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CommentBlock } from '../../src/extraction/types';
+import { parseMarkdown } from '../../src/segmentation/markdownDocument';
 import { splitIntoSegments } from '../../src/segmentation/segment';
 import { displayWidth } from '../../src/segmentation/width';
 import { fitText } from '../../src/ui/layout';
@@ -56,6 +57,8 @@ describe('fitText', () => {
     const [line = ''] = fitText(plain('word '.repeat(500)), lines(10), 'en');
     expect(displayWidth(line)).toBeLessThanOrEqual(401);
     expect(line.endsWith('…')).toBe(true);
+    const [whole = ''] = fitText(plain('word '.repeat(500)), lines(10), 'en', true);
+    expect(whole).toHaveLength(2499);
   });
 });
 
@@ -71,24 +74,34 @@ describe('placement', () => {
       { text: '   to use', continuation: false, line: 12, column: 3 },
     ],
   };
-  const [segment] = splitIntoSegments(block.lines);
+  const segments = splitIntoSegments(block.lines);
+  const passage = { block, segments };
+  const [segment] = segments;
   const lineText = (line: number): string => source[line - 10] ?? '';
   /** Returns the original text that a placement covers. */
   const covered = ({ line, start, end }: Placement): string => lineText(line).slice(start, end);
 
   it('covers exactly the original text', () => {
-    const placements = segment ? placeOver(block, segment, plain('使う値'), 'ja') : [];
+    const placements = segment ? placeOver(passage, segment, plain('使う値'), 'ja') : [];
     expect(placements.map(covered)).toEqual(['The value', 'to use']);
     expect(placements.map(({ text }) => text)).toEqual(['使う値', '']);
   });
 
   it('aligns translations next to the original', () => {
     const placements = segment
-      ? placeBeside(block, segment, plain('値'.repeat(50)), 'ja', lineText, 4)
+      ? placeBeside(passage, segment, plain('値'.repeat(50)), 'ja', lineText, 4)
       : [];
     expect(placements.map(({ line, start, end, gap }) => [line, start, end, gap])).toEqual([
       [11, 22, 22, 3],
       [12, 12, 12, 13],
     ]);
+  });
+
+  it('keeps the columns of a table aligned', () => {
+    const table = ['| Name | Long name     |', '| ---- | ------------- |'];
+    const texts = parseMarkdown(table).flatMap((cell) =>
+      cell.segments.flatMap((text) => placeOver(cell, text, plain('名前'), 'ja')),
+    );
+    expect(texts.map(({ text }) => text)).toEqual(['名前', '名前         ']);
   });
 });

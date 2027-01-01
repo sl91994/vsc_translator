@@ -7,7 +7,7 @@ import { describeOriginal } from '../protection/protect';
 import { needsTranslation } from '../segmentation/language';
 import { splitIntoSegments } from '../segmentation/segment';
 import { Translator } from '../translation/translator';
-import type { CommentFinder } from './commentFinder';
+import { rangeOf, type CommentFinder } from './commentFinder';
 import { COMMANDS } from './commandIds';
 import type { InlineDisplay } from './inlineDisplay';
 import { joinBlocks, limitLength, parseDocumentation, toBlocks, type Block } from './documentation';
@@ -22,7 +22,7 @@ interface HoverTarget {
   readonly blocks: readonly Block[];
 }
 
-/** Shows translations of comments, of selected text and of the hovers of other extensions. */
+/** Shows translations of comments and documents, of selected text and of the hovers of other extensions. */
 export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Disposable {
   private registration: vscode.Disposable | undefined;
 
@@ -67,7 +67,7 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
       segments.some(({ text }) => needsTranslation(text, settings.targetLanguage));
 
     let target =
-      (await selectionAt(document, position)) ?? (await this.commentAt(document, position));
+      (await selectionAt(document, position)) ?? (await this.passageAt(document, position));
     // Without a service there is no point in asking the other extensions.
     if (!target && settings.documentation && this.session.scheduler) {
       target = await this.documentationAt(document, position, isUseful);
@@ -103,16 +103,16 @@ export class TranslationHoverProvider implements vscode.HoverProvider, vscode.Di
     }
   }
 
-  /** Returns the comment at a position. */
-  private async commentAt(
+  /** Returns the comment or the paragraph of a document at a position. */
+  private async passageAt(
     document: vscode.TextDocument,
     position: vscode.Position,
   ): Promise<HoverTarget | undefined> {
-    const block = await this.finder.blockAt(document, position);
+    const passage = await this.finder.passageAt(document, position);
     return (
-      block && {
-        range: new vscode.Range(block.startLine, block.startColumn, block.endLine, block.endColumn),
-        blocks: toBlocks(splitIntoSegments(block.lines)),
+      passage && {
+        range: rangeOf(passage.block),
+        blocks: toBlocks(passage.segments, passage.links),
       }
     );
   }

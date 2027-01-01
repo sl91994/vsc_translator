@@ -1,8 +1,6 @@
 import type { RichPart } from '../protection/protect';
+import type { Links } from '../segmentation/markdownInline';
 import type { Segment } from '../segmentation/segment';
-
-/** Addresses of linked code, by the code as it is written in the text. */
-export type Links = ReadonlyMap<string, string>;
 
 /** Paragraph to show, with either its translation or the original text. */
 export interface RenderedSegment {

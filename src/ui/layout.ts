@@ -10,7 +10,7 @@ const HIRAGANA = /^\p{Script=Hiragana}+$/u;
 /** Longest group of words that is kept together because of them. */
 const MAX_GROUP_LENGTH = 12;
 
-/** Longest line that is shown. The hover still shows everything. */
+/** Longest line that is shown if it does not wrap. The hover still shows everything. */
 const MAX_COLUMNS = 400;
 
 /** How much wider the lines get until a text fits, as a share of their width. */
@@ -27,11 +27,14 @@ export interface LineSpace {
 /**
  * Distributes a translation over the lines of the original. Lines get as wide as the original
  * and only wider if the text would not fit otherwise. Unused lines are empty.
+ *
+ * @param wraps Whether the editor breaks long lines, so that their length does not matter.
  */
 export function fitText(
   parts: readonly RichPart[],
   lines: readonly LineSpace[],
   language: string,
+  wraps = false,
 ): string[] {
   const words = splitWords(parts, language);
   const total = words.reduce((sum, word) => sum + displayWidth(word), 0);
@@ -43,7 +46,7 @@ export function fitText(
   right += Math.max(0, Math.ceil((total - available(right)) / lines.length));
   for (;;) {
     const result = wrap(words, lines, right);
-    if (result) return result.map(cutLine);
+    if (result) return wraps ? result : result.map(cutLine);
     right += Math.max(1, Math.floor(right * WIDTH_STEP));
   }
 }

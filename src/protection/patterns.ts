@@ -76,6 +76,9 @@ const CODE: readonly RegExp[] = [
 const TEXT: readonly RegExp[] = [
   /\b(?:TODO|FIXME|XXX|HACK)\b(?:\([^)]*\))?/g,
   /(?<![\w&])#\d+\b/g,
+  // Footnotes such as [^1] and emoji such as :rocket: in Markdown.
+  /\[\^[\w-]+\]/g,
+  /(?<![\w:]):[a-z][\w+-]*:(?![\w:])/g,
   /\b(?:RFC|CVE|ISO|PEP)[- ]?\d[\d-]*\b/g,
   /\b(?:v\d+(?:\.\d+)*|\d+(?:\.\d+){2,})(?:-[\w.]+)?\b/g,
 ];

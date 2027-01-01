@@ -100,6 +100,16 @@ export function readLineWidth(document: vscode.TextDocument): {
   };
 }
 
+/** Tells whether editors break the long lines of a document. This is usual for Markdown. */
+export function wrapsLines(document: vscode.TextDocument): boolean {
+  return vscode.workspace.getConfiguration('editor', document).get('wordWrap', 'off') !== 'off';
+}
+
+/** Tells whether editors keep the headings above the visible part of a document at the top. */
+export function pinsLines(document: vscode.TextDocument): boolean {
+  return vscode.workspace.getConfiguration('editor', document).get('stickyScroll.enabled', true);
+}
+
 /** Changes a setting for all projects. */
 export async function updateSetting(name: string, value: unknown): Promise<void> {
   await vscode.workspace
