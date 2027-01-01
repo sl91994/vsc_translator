@@ -474,7 +474,8 @@ const tests: Record<string, (api: TestApi) => Promise<void>> = {
         .map(({ url, texts }) => [
           new URL(url).searchParams.get('from'),
           new URL(url).searchParams.get('to'),
-          texts,
+          // The order depends on which part of the cache was read first.
+          [...texts].sort(),
         ]),
       [
         ['ja', 'en', ['<span class="notranslate">`fetchUser`</span>を呼ぶ．', 'ユーザーのID']],
