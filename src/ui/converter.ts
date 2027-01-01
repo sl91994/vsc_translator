@@ -12,7 +12,7 @@ import { rewriteComment, type DiffLine, type RewrittenComment } from '../convers
 import type { CommentBlock } from '../extraction/types';
 import { splitIntoSegments, type Segment } from '../segmentation/segment';
 import { Translator } from '../translation/translator';
-import type { CommentFinder } from './commentFinder';
+import { rangeOf, type CommentFinder } from './commentFinder';
 import { COMMANDS } from './commandIds';
 import { MAX_CHARACTERS, toBlocks } from './documentation';
 import { linkToSetup, renderBlocks, type HoverWriter } from './hoverContent';
@@ -456,11 +456,6 @@ function rangeAt({ document, offset, original }: Suggestion): vscode.Range {
     document.positionAt(offset),
     document.positionAt(offset + original.length),
   );
-}
-
-/** Returns the range of a comment. */
-function rangeOf(block: CommentBlock): vscode.Range {
-  return new vscode.Range(block.startLine, block.startColumn, block.endLine, block.endColumn);
 }
 
 /** Writes a comparison in the usual notation, without the indentation that all lines share. */
